@@ -1,9 +1,7 @@
 using Google.Protobuf;
-using Grpc.Core;
-using Grpc.Net.Client;
 using LoggingWayPlugin.Proto;
 using LoggingWayPlugin.Providers;
-using LoggingWayPlugin.RPC;
+using LoggingWayPlugin.Api;
 using LoggingWayPlugin.Windows;
 using System;
 using System.Collections.Concurrent;
@@ -75,26 +73,28 @@ namespace LoggingWayPlugin.Parsers
 
         private void SubmitQueue(uint cfcid)
         {
-            try
+            // Snapshot now, the next encounter start clears the queue while the upload may still be running
+            var eventsToSubmit = _eventQueue.ToArray();
+            _ = Task.Run(async () =>
             {
-                Task.Run(async () =>
-                 {
-
-                     var eventsToSubmit = _eventQueue.AsEnumerable();
-                     var reply = await _loggingwayManager.SubmitEncounter(eventsToSubmit,cfcid);
-                     Service.ChatGui.Print($"[LoggingWay]Encounter Submitted at {UIHelpers.FormatUnixTime(reply.QueuedAt)}, Job ID:{reply.Jobid}");
-                     _uploadView.BeginPolling(reply.Jobid);
-
-                 });
-                if (_config.SendChatNotificationsOnUpload)
+                try
                 {
-                    Service.ChatGui.Print("[LoggingWay]Encounter uploaded for ranking");
+                    var reply = await _loggingwayManager.SubmitEncounter(eventsToSubmit, cfcid).ConfigureAwait(false);
+                    if (_config.SendChatNotificationsOnUpload)
+                    {
+                        Service.ChatGui.Print($"[LoggingWay]Encounter uploaded for ranking at {UIHelpers.FormatUnixTime(reply.QueuedAt)}, Job ID:{reply.Jobid}");
+                    }
+                    _uploadView.BeginPolling(reply.Jobid);
                 }
-            }
-            catch (Exception ex)
-            {
-                Service.Log.Error($"Error submitting combat events: {ex.Message}");
-            }
+                catch (Exception ex)
+                {
+                    Service.Log.Error($"Error submitting combat events: {ex.Message}");
+                    if (_config.SendChatNotificationsOnUpload)
+                    {
+                        Service.ChatGui.PrintError($"[LoggingWay]Encounter upload failed: {ex.Message}");
+                    }
+                }
+            });
         }
         public void Dispose()
         {

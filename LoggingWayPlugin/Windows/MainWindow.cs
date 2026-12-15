@@ -4,6 +4,7 @@ using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using LoggingWayPlugin.Proto;
+using LoggingWayPlugin.Api;
 using LoggingWayPlugin.RPC;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
@@ -90,16 +91,24 @@ public class MainWindow : Window, IDisposable
                     _ = loggingwayManager.Logout();
                 }
             }
+            else if (loggingwayManager.LoginState == LoggingwayLoginState.RestoringSession)
+            {
+                ImGui.TextDisabled("Restoring session...");
+            }
+            else if (loggingwayManager.LoginState == LoggingwayLoginState.LoggingIn)
+            {
+                ImGui.Text("Waiting for you to log in through your browser...");
+                if (ImGui.Button("Cancel"))
+                {
+                    loggingwayManager.CancelPendingFlow();
+                }
+            }
             else
             {
                 if (ImGui.Button("Login to Loggingway"))
                 {
                     _ = loggingwayManager.StartLoginProcedureAsync();
                 }
-            }
-            if (loggingwayManager.LoginState == LoggingwayLoginState.LoggingIn)
-            {
-                ImGui.Text("Waiting for callback...");
             }
             if (loggingwayManager.LoginState == LoggingwayLoginState.LoggingError)
             {

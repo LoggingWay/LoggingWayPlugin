@@ -56,12 +56,12 @@ public class Configuration : IPluginConfiguration
     public bool SendReminderOnZoningIntoDuty { get; set; } = true;
     public bool SendChatNotificationsOnUpload { get; set; } = true;
 
-    public string GrpcEndPoint { get; set; } = "https://loggingway.nl:5001";
+    public string ApiBaseUrl { get; set; } = "https://loggingway.nl/api/v1/";
     public bool AutoOpenResultWindow { get; set; } = true;
 
     // Not user facing stuff
-    public string LastSessionId { get; set; } = string.Empty;
-    public DateTime SessionExpirationDate { get; set; } = DateTime.MinValue;
+    public string RefreshToken { get; set; } = string.Empty;
+    public DateTime RefreshTokenExpiresAt { get; set; } = DateTime.MinValue;
 
     public OperationState<IReadOnlyList<Character>> Characters { get; set; } = new();
     public OperationState<IReadOnlyList<Encounter>> Encounters { get; set; } = new();

@@ -3,7 +3,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
-using LoggingWayPlugin.RPC;
+using LoggingWayPlugin.Api;
 
 namespace LoggingWayPlugin.Windows;
 
@@ -317,27 +317,26 @@ public class ConfigWindow : Window, IDisposable
             configuration.OutputEventsToLog = outputevents;
             configuration.Save();
         }
-        ImGui.TextWrapped("Do not give your sessionID to anyone");
-        if (ImGui.Button("Print sessionID to /xllog"))
+        if (ImGui.Button("Clear saved session"))
         {
-            Service.Log.Debug(configuration.LastSessionId);
+            _ = loggingwayManager.Logout();
+            Service.ChatGui.Print("[Loggingway]Session cleared");
         }
-        if (ImGui.Button("Clear saved sessionID"))
+        var apiBaseUrl = configuration.ApiBaseUrl;
+        if (ImGui.InputText("API Endpoint", ref apiBaseUrl, 200, ImGuiInputTextFlags.EnterReturnsTrue))
         {
-            configuration.LastSessionId = string.Empty;
-            configuration.SessionExpirationDate = DateTime.MinValue;
-            Service.ChatGui.Print("[Loggingway]SessionID cleared,restart the plugin");
-            configuration.Save();
-        }
-        var grpcpoint = configuration.GrpcEndPoint;
-        if (ImGui.InputText("gRPC Endpoint", ref grpcpoint, 200))
-        {
-            configuration.GrpcEndPoint = grpcpoint;
-            configuration.Save();
-            loggingwayManager.UpdateClient(configuration.GrpcEndPoint);
+            if (loggingwayManager.UpdateClient(apiBaseUrl))
+            {
+                configuration.ApiBaseUrl = apiBaseUrl;
+                configuration.Save();
+            }
+            else
+            {
+                Service.ChatGui.PrintError("[Loggingway]Invalid API endpoint");
+            }
         }
         ImGui.SameLine();
-        ImGui.Text("Changing this will clear your session");
+        ImGui.Text("Press Enter to apply, this will clear your session");
         ImGui.EndTabItem();
     }
 }

@@ -6,8 +6,8 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using LoggingWayPlugin.Parser;
 using LoggingWayPlugin.Parsers;
+using LoggingWayPlugin.Api;
 using LoggingWayPlugin.Providers;
-using LoggingWayPlugin.RPC;
 using LoggingWayPlugin.Windows;
 using System.IO;
 using System.Reflection;
@@ -43,8 +43,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             Service.Log.Verbose("Initializing Loggingway client...");
-            loggingwayManager = new LoggingwayManager(new LoggingwayClientWrapper(Configuration.GrpcEndPoint, Configuration));
-            //loggingwayManager = new LoggingwayManager(new LoggingwayClientWrapper("http://localhost:5003", Configuration));
+            loggingwayManager = new LoggingwayManager(new LoggingwayApiClient(Configuration));
             Service.Log.Verbose("Initializing Packet Handlers hooks...");
             packetHandlersHooks = new PacketHandlersHooks(Configuration);
             Service.Log.Verbose("Initializing Parsing module...");
@@ -105,6 +104,8 @@ public sealed class Plugin : IDalamudPlugin
         parser.Dispose();
         packetHandlersHooks.Dispose();
         loggingParser.Dispose();
+        ResultWindow.Dispose();
+        loggingwayManager.Dispose();
 
         Service.CommandManager.RemoveHandler(CommandName);
         Service.CommandManager.RemoveHandler(DpsCommandName);

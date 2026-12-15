@@ -1,4 +1,5 @@
 using LoggingWayPlugin.Proto;
+using LoggingWayPlugin.Api;
 using LoggingWayPlugin.RPC;
 using System;
 using System.Collections.Generic;

@@ -1,7 +1,8 @@
-using Grpc.Core;
+using LoggingWayPlugin.Api;
 using LoggingWayPlugin.Proto;
 using LoggingWayPlugin.RPC;
 using System;
+using System.Net;
 using System.Collections.Generic;
 using System.Text;
 
@@ -38,6 +39,7 @@ namespace LoggingWayPlugin.Windows
         private async Task PollLoop(string jobId, CancellationToken ct)
         {
             State.SetPolling();
+            var pollInterval = TimeSpan.FromSeconds(1);
             var backoff = TimeSpan.FromMilliseconds(500);
             var maxBackoff = TimeSpan.FromSeconds(15);
 
@@ -54,25 +56,26 @@ namespace LoggingWayPlugin.Windows
                     }
 
                     backoff = TimeSpan.FromMilliseconds(500);
+                    await Task.Delay(pollInterval, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     return;
                 }
-                catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
+                catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
                 {
                     State.SetFailed("Job expired or not found.");
                     return;
                 }
-                catch (RpcException ex) when (ex.StatusCode is StatusCode.Unauthenticated
-                                                             or StatusCode.PermissionDenied)
+                catch (ApiException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized
+                                                             or HttpStatusCode.Forbidden)
                 {
-                    State.SetFailed(ex.Status.Detail);
+                    State.SetFailed(ex.Message);
                     return;
                 }
-                catch (RpcException ex) when (IsTransient(ex.StatusCode))
+                catch (ApiException ex) when (ex.IsTransient)
                 {
-                    try { await Task.Delay(backoff, ct); } catch (OperationCanceledException) { return; }
+                    try { await Task.Delay(backoff, ct).ConfigureAwait(false); } catch (OperationCanceledException) { return; }
                     backoff = TimeSpan.FromTicks(Math.Min(backoff.Ticks * 2, maxBackoff.Ticks));
                 }
                 catch (Exception ex)
@@ -82,9 +85,6 @@ namespace LoggingWayPlugin.Windows
                 }
             }
         }
-
-        static bool IsTransient(StatusCode c) =>
-            c is StatusCode.Unavailable or StatusCode.DeadlineExceeded;
 
         public void Dispose()
         {
