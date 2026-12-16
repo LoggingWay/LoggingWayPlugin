@@ -25,6 +25,10 @@ public class Configuration : IPluginConfiguration
 
     public int EncounterEndDelayMs { get; set; } = 5000;
 
+    // OverlayPlugin-compatible feed for NativeMeters and ACT overlays. Off by default because IINACT uses the same port
+    public bool EnableOverlayServer { get; set; } = false;
+    public int OverlayServerPort { get; set; } = 10501;
+
     //UI Settings
     // Header
     public bool ShowHeader = true;

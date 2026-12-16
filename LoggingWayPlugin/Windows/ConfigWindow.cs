@@ -5,6 +5,7 @@ using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using LoggingWayPlugin.Api;
 using LoggingWayPlugin.Logging;
+using LoggingWayPlugin.Overlay;
 
 namespace LoggingWayPlugin.Windows;
 
@@ -13,6 +14,7 @@ public class ConfigWindow : Window, IDisposable
     private readonly Configuration configuration;
     private readonly LoggingwayManager loggingwayManager;
     private readonly LogManager logManager;
+    private readonly OverlayBridge? overlayBridge;
     private readonly Action toggleDebug;
 
     // We give this window a constant ID using ###.
@@ -25,6 +27,7 @@ public class ConfigWindow : Window, IDisposable
         configuration = plugin.Configuration;
         loggingwayManager = plugin.loggingwayManager;
         logManager = plugin.logManager;
+        overlayBridge = plugin.overlayBridge;
         toggleDebug = plugin.ToggleDebugUi;
     }
 
@@ -53,6 +56,7 @@ public class ConfigWindow : Window, IDisposable
             DrawDpsSettings();
             DrawHpsSettings();
             DrawLoggingwaySettings();
+            DrawExternalMeterSettings();
             DrawDebugSettings();
             ImGui.EndTabBar();
         }
@@ -110,6 +114,53 @@ public class ConfigWindow : Window, IDisposable
         ImGui.TextDisabled(logManager.CurrentLogPath is { } path ? $"Writing to {path}" : "Not currently logging");
         ImGui.EndTabItem();
     }
+    private void DrawExternalMeterSettings()
+    {
+        if (!ImGui.BeginTabItem("External Meters"))
+            return;
+        ImGui.Text("Overlay Server");
+        ImGui.Separator();
+        ImGui.TextWrapped("Serves the live parse over an OverlayPlugin-compatible WebSocket, so NativeMeters and ACT overlays can display it. " +
+                          "In NativeMeters, pick the WebSocket connection and point it at the address below.");
+        if (overlayBridge == null)
+        {
+            ImGui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), "Overlay server failed to initialize, see /xllog");
+            ImGui.EndTabItem();
+            return;
+        }
+
+        var enabled = configuration.EnableOverlayServer;
+        if (ImGui.Checkbox("Enable overlay server", ref enabled))
+        {
+            configuration.EnableOverlayServer = enabled;
+            configuration.Save();
+            overlayBridge.ApplyConfig();
+        }
+        var port = configuration.OverlayServerPort;
+        ImGui.SetNextItemWidth(120);
+        if (ImGui.InputInt("Port", ref port, 0, 0, flags: ImGuiInputTextFlags.EnterReturnsTrue) && port is > 0 and <= 65535)
+        {
+            configuration.OverlayServerPort = port;
+            configuration.Save();
+            overlayBridge.ApplyConfig();
+        }
+        ImGui.SameLine();
+        ImGui.TextDisabled("Press Enter to apply. IINACT also defaults to 10501");
+
+        var server = overlayBridge.Server;
+        if (server.IsRunning)
+            ImGui.Text($"{server.Status}, {server.ClientCount} client(s) connected");
+        else if (configuration.EnableOverlayServer)
+        {
+            ImGui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), server.Status);
+            if (ImGui.Button("Retry"))
+                overlayBridge.ApplyConfig();
+        }
+        else
+            ImGui.TextDisabled(server.Status);
+        ImGui.EndTabItem();
+    }
+
     private void DrawMainSettings()
     {
         if (!ImGui.BeginTabItem("Main###Settings"))

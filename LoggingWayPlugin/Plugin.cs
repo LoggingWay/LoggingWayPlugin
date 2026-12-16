@@ -9,6 +9,7 @@ using LoggingWayPlugin.Parsers;
 using LoggingWayPlugin.Api;
 using LoggingWayPlugin.Logging;
 using LoggingWayPlugin.Logging.Decoding;
+using LoggingWayPlugin.Overlay;
 using LoggingWayPlugin.Providers;
 using LoggingWayPlugin.Windows;
 using System.IO;
@@ -40,6 +41,7 @@ public sealed class Plugin : IDalamudPlugin
     public readonly LoggingwayManager loggingwayManager = null!;
     public readonly PacketCapture packetCapture = null!;
     public readonly LogManager logManager = null!;
+    public readonly OverlayBridge overlayBridge = null!;
     //public ZoneDownHookManager ZoneDownHooks { get; }
     public Plugin()
     {
@@ -59,6 +61,8 @@ public sealed class Plugin : IDalamudPlugin
             Service.Log.Verbose("Initializing raw packet logging...");
             packetCapture = new PacketCapture();
             logManager = new LogManager(Configuration, packetCapture);
+            Service.Log.Verbose("Initializing overlay server...");
+            overlayBridge = new OverlayBridge(parser, Configuration);
         }
         catch (Exception ex)
         {
@@ -112,6 +116,7 @@ public sealed class Plugin : IDalamudPlugin
         MainWindow.Dispose();
         debugParser.Dispose();
         ParsingWindow.Dispose();
+        overlayBridge?.Dispose();
         parser.Dispose();
         packetHandlersHooks.Dispose();
         loggingParser.Dispose();

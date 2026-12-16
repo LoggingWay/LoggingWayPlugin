@@ -153,7 +153,10 @@ namespace LoggingWayPlugin.Parsers
                     var damageTaken = combatEvent.DamageTaken;//TODO: change all the refs here
                     if ((FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind)combatEvent.Source?.Objectkind != FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind.Pc)
                         return;
-                    var combatantInfo = damageCounts.GetOrAdd(Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId), _ => new CombattantInfo {Name = Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId), JobId = 0 });
+                    // Duty events only start an encounter at barrier drop, so open world pulls and pulls after a lull start here
+                    if (!encounterActive)
+                        StartEncounter();
+                    var combatantInfo = damageCounts.GetOrAdd(Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId), _ => new CombattantInfo { Name = Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId), JobId = (uint)Utils.GetJobIdForPlayer(combatEvent.Source.GameobjectId) });
                     combatantInfo.TotalDamage = combatantInfo.TotalDamage + damageTaken.Amount;
                     combatantInfo.HitCount = combatantInfo.HitCount + 1;
                     if (damageTaken.Crit && damageTaken.DirectHit)
@@ -182,14 +185,14 @@ namespace LoggingWayPlugin.Parsers
                     break;
                 case Proto.CombatEvent.EventDataOneofCase.Healed:
                     var healed = combatEvent.Healed;
-                    var combatantHealInfo = damageCounts.GetOrAdd(Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId) ,_ => new CombattantInfo { Name = Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId), JobId = 0 });
+                    var combatantHealInfo = damageCounts.GetOrAdd(Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId) ,_ => new CombattantInfo { Name = Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId), JobId = (uint)Utils.GetJobIdForPlayer(combatEvent.Source.GameobjectId) });
                     combatantHealInfo.TotalHealing = combatantHealInfo.TotalHealing + healed.Amount;
                     damageCounts.AddOrUpdate(Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId), combatantHealInfo,(_, _) => combatantHealInfo);
                     encounterResetTimer.Interval = encounterTimeoutMs;
                     break;
                 case Proto.CombatEvent.EventDataOneofCase.Death:
                     var death = combatEvent.Death;
-                    var combatantDeathInfo = damageCounts.GetOrAdd(Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId), _ => new CombattantInfo { Name = Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId), JobId = 0 });
+                    var combatantDeathInfo = damageCounts.GetOrAdd(Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId), _ => new CombattantInfo { Name = Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId), JobId = (uint)Utils.GetJobIdForPlayer(combatEvent.Source.GameobjectId) });
                     combatantDeathInfo.Deaths = combatantDeathInfo.Deaths + 1;
                     damageCounts.AddOrUpdate(Utils.GetNameOfGameObject(combatEvent.Source.GameobjectId), combatantDeathInfo, (_,_) => combatantDeathInfo);
                     encounterResetTimer.Interval = encounterTimeoutMs;
