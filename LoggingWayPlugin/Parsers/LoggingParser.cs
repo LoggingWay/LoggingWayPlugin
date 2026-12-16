@@ -25,7 +25,6 @@ namespace LoggingWayPlugin.Parsers
         public bool encounterActive { get; private set; } = false;
         public string encounterId { get; private set; } = "";
 
-        public string logpath { get; private set; } = "";
         public int encounterTimeoutMs { get; private set; } = 2000;
 
         /*private FileStream? _logStream;//Some notes:CodedOutPutstream will close the underlying stream when disposed
@@ -42,7 +41,6 @@ namespace LoggingWayPlugin.Parsers
             _provider.OnNewCombatEvent += HandleNewCombatEvent;
             encounterTimeoutMs = config.EncounterEndDelayMs;
             _loggingwayManager = loggingwayManager;
-            logpath = config.Logpath;
         }
 
 

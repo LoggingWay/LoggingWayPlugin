@@ -4,6 +4,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using LoggingWayPlugin.Api;
+using LoggingWayPlugin.Logging;
 
 namespace LoggingWayPlugin.Windows;
 
@@ -11,6 +12,8 @@ public class ConfigWindow : Window, IDisposable
 {
     private readonly Configuration configuration;
     private readonly LoggingwayManager loggingwayManager;
+    private readonly LogManager logManager;
+    private readonly Action toggleDebug;
 
     // We give this window a constant ID using ###.
     // This allows for labels to be dynamic, like "{FPS Counter}fps###XYZ counter window",
@@ -21,6 +24,8 @@ public class ConfigWindow : Window, IDisposable
 
         configuration = plugin.Configuration;
         loggingwayManager = plugin.loggingwayManager;
+        logManager = plugin.logManager;
+        toggleDebug = plugin.ToggleDebugUi;
     }
 
     public void Dispose() { }
@@ -76,6 +81,33 @@ public class ConfigWindow : Window, IDisposable
             configuration.EnableLoggingwayIntegration = enableNotifyChatOnUpload;
             configuration.Save();
         }
+
+        ImGui.Spacing();
+        ImGui.Text("Local Logs");
+        ImGui.Separator();
+        if (!logManager.IsCaptureAvailable)
+            ImGui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), "Packet capture failed to initialize, see /xllog");
+        var enableRawLogging = configuration.EnableRawLogging;
+        if (ImGui.Checkbox("Write raw packet logs", ref enableRawLogging))
+        {
+            configuration.EnableRawLogging = enableRawLogging;
+            configuration.Save();
+            logManager.Refresh();
+        }
+        var logAllZones = configuration.LogAllZones;
+        if (ImGui.Checkbox("Log outside of duties", ref logAllZones))
+        {
+            configuration.LogAllZones = logAllZones;
+            configuration.Save();
+            logManager.Refresh();
+        }
+        var logDirectory = configuration.LogDirectory;
+        if (ImGui.InputTextWithHint("Log folder", logManager.LogDirectory, ref logDirectory, 260))
+        {
+            configuration.LogDirectory = logDirectory;
+            configuration.Save();
+        }
+        ImGui.TextDisabled(logManager.CurrentLogPath is { } path ? $"Writing to {path}" : "Not currently logging");
         ImGui.EndTabItem();
     }
     private void DrawMainSettings()
@@ -311,6 +343,8 @@ public class ConfigWindow : Window, IDisposable
         ImGui.Separator();
         ImGui.TextWrapped("All settings below are intended for debugging/developement purposes, do not press those unless you know what you are doing or have been told to do so");
         ImGui.Separator();
+        if (ImGui.Button("Open LoggingWay debug window"))
+            toggleDebug();
         var outputevents = configuration.OutputEventsToLog;
         if (ImGui.Checkbox("Output all combat event to /xllog", ref outputevents))
         {

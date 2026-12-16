@@ -1,6 +1,7 @@
 using Dalamud.Configuration;
 using LoggingWayPlugin.Proto;
 using LoggingWayPlugin.RPC;
+using LoggingWayPlugin.Logging.Decoding;
 using System;
 using System.Text.Json.Serialization;
 
@@ -14,7 +15,13 @@ public class Configuration : IPluginConfiguration
 
 
     // Plugin settings
-    public string Logpath { get; set; } = Path.Combine(System.IO.Path.GetTempPath(), "Critfarmer\\logs\\");
+    public bool EnableRawLogging { get; set; } = true;
+    // Outside of duties only when enabled, open world logs get large quickly
+    public bool LogAllZones { get; set; } = false;
+    // Empty means <plugin config dir>/logs
+    public string LogDirectory { get; set; } = string.Empty;
+    // "<game version>|<Rx/Tx>|<opcode hex>" -> decoder, set from the debug window
+    public Dictionary<string, PacketKind> OpcodeOverrides { get; set; } = new();
 
     public int EncounterEndDelayMs { get; set; } = 5000;
 
