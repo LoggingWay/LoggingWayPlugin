@@ -1,6 +1,6 @@
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Utility;
-using LoggingWayPlugin.Proto;
+using LoggingWay.Contracts;
 
 namespace LoggingWayPlugin.Api;
 
@@ -198,8 +198,9 @@ public sealed class LoggingwayManager : IDisposable
     }
 
 
-    public Task<NewEncounterReply> SubmitEncounter(IEnumerable<CombatEvent> events, uint cfcid) =>
-        Run(ct => _client.SubmitEncounterAsync(events, cfcid, ct));
+    // compressedUpload: see EncounterRecorder
+    public Task<NewEncounterReply> SubmitEncounter(byte[] compressedUpload) =>
+        Run(ct => _client.SubmitEncounterAsync(compressedUpload, ct));
 
     public Task<PollJobResultReply> PollJobResult(string jobId, CancellationToken ct = default) =>
         Run(linked => _client.PollJobResultAsync(jobId, linked), ct);
@@ -213,10 +214,8 @@ public sealed class LoggingwayManager : IDisposable
     public Task<GetMyEncountersReply> GetMyEncounters(uint cfcId) =>
         Run(ct => _client.GetMyEncountersAsync(cfcId, ct));
 
-    public Task<GetLeaderBoardReply> GetLeaderBoard(uint cfcId) =>
-        Run(ct => _client.GetLeaderBoardAsync(cfcId, 0, ct));
-
-    public Task<GetLeaderBoardReply> GetLeaderBoard(uint cfcId, uint jobId) =>
+    // jobId 0 means all jobs
+    public Task<GetLeaderBoardReply> GetLeaderBoard(uint cfcId, uint jobId = 0) =>
         Run(ct => _client.GetLeaderBoardAsync(cfcId, jobId, ct));
 
     private Task<T> Run<T>(Func<CancellationToken, Task<T>> call, CancellationToken ct = default)

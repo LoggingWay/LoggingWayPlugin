@@ -1,6 +1,6 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
-using LoggingWayPlugin.Proto;
+using LoggingWay.Contracts;
 using LoggingWayPlugin.Api;
 using LoggingWayPlugin.RPC;
 using System;

@@ -1,4 +1,4 @@
-using LoggingWayPlugin.Proto;
+using LoggingWay.Contracts;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using System;

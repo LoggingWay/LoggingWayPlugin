@@ -1,5 +1,4 @@
-using Google.Protobuf;
-using LoggingWayPlugin.Proto;
+using LoggingWay.Contracts;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -14,8 +13,6 @@ public sealed class LoggingwayApiClient : IDisposable
     private static readonly TimeSpan AccessTokenRefreshMargin = TimeSpan.FromMinutes(1);
 
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
-    // Response bodies follow the proto3 JSON mapping so the generated Proto types double as DTOs
-    private static readonly JsonParser ProtoJson = new(JsonParser.Settings.Default.WithIgnoreUnknownFields(true));
 
     private readonly Configuration _config;
     private readonly HttpClient _http;
@@ -119,43 +116,47 @@ public sealed class LoggingwayApiClient : IDisposable
 
 
     public Task<GetMyCharactersReply> GetMyCharactersAsync(CancellationToken ct) =>
-        GetProtoAsync<GetMyCharactersReply>("me/characters", ct);
+        GetJsonAsync<GetMyCharactersReply>("me/characters", ct);
 
     // cfcId 0 returns the latest encounters across all duties
     public Task<GetMyEncountersReply> GetMyEncountersAsync(uint cfcId, CancellationToken ct) =>
-        GetProtoAsync<GetMyEncountersReply>(cfcId == 0 ? "me/encounters" : $"me/encounters?cfc_id={cfcId}", ct);
+        GetJsonAsync<GetMyEncountersReply>(cfcId == 0 ? "me/encounters" : $"me/encounters?cfc_id={cfcId}", ct);
 
     public Task<GetEncountersStatsReply> GetEncounterStatsAsync(long encounterId, CancellationToken ct) =>
-        GetProtoAsync<GetEncountersStatsReply>($"encounters/{encounterId}/stats", ct);
+        GetJsonAsync<GetEncountersStatsReply>($"encounters/{encounterId}/stats", ct);
 
     // jobId 0 means all jobs
     public Task<GetLeaderBoardReply> GetLeaderBoardAsync(uint cfcId, uint jobId, CancellationToken ct) =>
-        GetProtoAsync<GetLeaderBoardReply>(jobId == 0 ? $"leaderboards/{cfcId}" : $"leaderboards/{cfcId}?job_id={jobId}", ct);
+        GetJsonAsync<GetLeaderBoardReply>(jobId == 0 ? $"leaderboards/{cfcId}" : $"leaderboards/{cfcId}?job_id={jobId}", ct);
 
     public Task<PollJobResultReply> PollJobResultAsync(string jobId, CancellationToken ct) =>
-        GetProtoAsync<PollJobResultReply>($"jobs/{Uri.EscapeDataString(jobId)}", ct);
+        GetJsonAsync<PollJobResultReply>($"jobs/{Uri.EscapeDataString(jobId)}", ct);
 
-    // Encounters can hold tens of thousands of events, so they go up as binary protobuf rather than JSON
-    public async Task<NewEncounterReply> SubmitEncounterAsync(IEnumerable<CombatEvent> events, uint cfcId, CancellationToken ct)
+    // compressedUpload: a MessagePack EncounterUpload, brotli compressed
+    public async Task<NewEncounterReply> SubmitEncounterAsync(byte[] compressedUpload, CancellationToken ct)
     {
-        var payload = new NewEncounterRequest { Events = { events }, CfcId = cfcId }.ToByteArray();
         using var response = await SendAuthorizedAsync(() =>
         {
-            var content = new ByteArrayContent(payload);
-            content.Headers.ContentType = new MediaTypeHeaderValue("application/x-protobuf");
+            var content = new ByteArrayContent(compressedUpload);
+            content.Headers.ContentType = new MediaTypeHeaderValue(EncounterUpload.ContentType);
+            content.Headers.ContentEncoding.Add("br");
             return new HttpRequestMessage(HttpMethod.Post, new Uri(_baseUri, "encounters")) { Content = content };
         }, ct).ConfigureAwait(false);
         await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
-        return ProtoJson.Parse<NewEncounterReply>(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+        return await ReadJsonAsync<NewEncounterReply>(response, ct).ConfigureAwait(false);
     }
 
 
-    private async Task<T> GetProtoAsync<T>(string path, CancellationToken ct) where T : IMessage, new()
+    private async Task<T> GetJsonAsync<T>(string path, CancellationToken ct)
     {
         using var response = await SendAuthorizedAsync(() => new HttpRequestMessage(HttpMethod.Get, new Uri(_baseUri, path)), ct).ConfigureAwait(false);
         await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
-        return ProtoJson.Parse<T>(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+        return await ReadJsonAsync<T>(response, ct).ConfigureAwait(false);
     }
+
+    private static async Task<T> ReadJsonAsync<T>(HttpResponseMessage response, CancellationToken ct) =>
+        await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct).ConfigureAwait(false)
+        ?? throw new ApiException(response.StatusCode, "Server returned an empty response.");
 
     private HttpRequestMessage JsonRequest(HttpMethod method, string path, object body) =>
         new(method, new Uri(_baseUri, path)) { Content = JsonContent.Create(body, options: JsonOptions) };

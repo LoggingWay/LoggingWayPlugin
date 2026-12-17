@@ -11,6 +11,7 @@ using LoggingWayPlugin.Logging;
 using LoggingWayPlugin.Logging.Decoding;
 using LoggingWayPlugin.Overlay;
 using LoggingWayPlugin.Providers;
+using LoggingWayPlugin.Recording;
 using LoggingWayPlugin.Windows;
 using System.IO;
 using System.Reflection;
@@ -36,7 +37,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public readonly PacketHandlersHooks packetHandlersHooks;
     public readonly DamageParser parser = null!;
-    public readonly LoggingParser loggingParser = null!;
+    public readonly EncounterRecorder encounterRecorder = null!;
     public readonly DebugParser debugParser = null!;
     public readonly LoggingwayManager loggingwayManager = null!;
     public readonly PacketCapture packetCapture = null!;
@@ -52,7 +53,8 @@ public sealed class Plugin : IDalamudPlugin
             Service.Log.Verbose("Initializing Loggingway client...");
             loggingwayManager = new LoggingwayManager(new LoggingwayApiClient(Configuration));
             Service.Log.Verbose("Initializing Packet Handlers hooks...");
-            packetHandlersHooks = new PacketHandlersHooks(Configuration);
+            encounterRecorder = new EncounterRecorder(Configuration, loggingwayManager);
+            packetHandlersHooks = new PacketHandlersHooks(Configuration, encounterRecorder);
             Service.Log.Verbose("Initializing Parsing module...");
             parser = new DamageParser(packetHandlersHooks, Configuration);
             Service.Log.Verbose("Initializing Logging module...");
@@ -75,7 +77,8 @@ public sealed class Plugin : IDalamudPlugin
         ResultWindow = new ResultWindow(loggingwayManager,Configuration);
         DebugWindow = new DebugWindow(packetCapture, logManager,
             new PacketDecoder(packetCapture.GameVersion, Configuration.OpcodeOverrides, Configuration.Save), Configuration);
-        loggingParser = new LoggingParser(packetHandlersHooks, Configuration, loggingwayManager,ResultWindow.view);
+        if (encounterRecorder != null)
+            encounterRecorder.ClearUploaded += ResultWindow.view.BeginPolling;
         WindowSystem.AddWindow(ConfigWindow);
         WindowSystem.AddWindow(MainWindow);
         WindowSystem.AddWindow(ParsingWindow);
@@ -119,7 +122,7 @@ public sealed class Plugin : IDalamudPlugin
         overlayBridge?.Dispose();
         parser.Dispose();
         packetHandlersHooks.Dispose();
-        loggingParser.Dispose();
+        encounterRecorder?.Dispose();
         ResultWindow.Dispose();
         DebugWindow.Dispose();
         loggingwayManager.Dispose();
@@ -212,4 +215,5 @@ public sealed class Plugin : IDalamudPlugin
     public void ToggleConfigUi() => ConfigWindow.Toggle();
     public void ToggleMainUi() => MainWindow.Toggle();
     public void ToggleDebugUi() => DebugWindow.Toggle();
+    public void ToggleMeterUi() => ParsingWindow.Toggle();
 }

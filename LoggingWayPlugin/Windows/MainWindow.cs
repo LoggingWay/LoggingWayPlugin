@@ -1,17 +1,15 @@
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
-using FFXIVClientStructs.FFXIV.Client.UI.Agent;
-using LoggingWayPlugin.Proto;
 using LoggingWayPlugin.Api;
 using LoggingWayPlugin.RPC;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
-using static FFXIVClientStructs.FFXIV.Client.LayoutEngine.LayoutManager;
-using static Lumina.Data.Parsing.Layer.LayerCommon;
+using Action = System.Action;
 
 namespace LoggingWayPlugin.Windows;
 
@@ -21,391 +19,448 @@ public class MainWindow : Window, IDisposable
     private readonly Configuration configuration;
     private readonly LoggingwayManager loggingwayManager;
     private readonly MainView mainView;
+    private readonly ExcelSheet<ContentFinderCondition> contents = Service.DataManager.GetExcelSheet<ContentFinderCondition>();
+    private readonly List<ClassJob> combatJobs;
 
+    private bool _wasLoggedIn;
+    private long _selectedEncounterId;
+    private ContentFinderCondition _leaderboardCfc;
+    private ClassJob _leaderboardJob;
+    private string _dutyFilter = string.Empty;
 
-
-    // State related stuff
-    private static int _selectedIdx = -1;
-    private static uint _selectedZoneId = 0;
-    private ClassJob _selectedJob;
-    private ContentFinderCondition _selectedCfc;
-    private string _filter = string.Empty;
-    private Boolean _FilterByJob = false;
-    private ExcelSheet<ContentFinderCondition> contents = Service.DataManager.GetExcelSheet<ContentFinderCondition>();
-    private ExcelSheet<ClassJob> classJobs = Service.DataManager.GetExcelSheet<ClassJob>();
-
-    //shortlived state related stuff(variable that may change during a frame)
-    private Boolean _isDisabledThisFrame = false;
     public MainWindow(Plugin plugin)
-        : base("LoggingWayPlugin###LGMAIN1293488I", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
+        : base("LoggingWay###LGMAIN1293488I", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(375, 330),
+            MinimumSize = new Vector2(520, 360),
             MaximumSize = new Vector2(float.MaxValue, float.MaxValue)
         };
+        Size = new Vector2(620, 420);
+        SizeCondition = ImGuiCond.FirstUseEver;
         this.configuration = plugin.Configuration;
         this.plugin = plugin;
         this.loggingwayManager = plugin.loggingwayManager;
-        mainView = new MainView(plugin.loggingwayManager,plugin.Configuration);
+        mainView = new MainView(plugin.loggingwayManager, plugin.Configuration);
+        // Categories 30 and 31 are Disciples of War and Magic
+        combatJobs = Service.DataManager.GetExcelSheet<ClassJob>()
+            .Where(c => c.RowId != 0 && (c.ClassJobCategory.RowId == 30 || c.ClassJobCategory.RowId == 31))
+            .ToList();
     }
 
     public void Dispose() { mainView.Dispose(); }
 
     public override void Draw()
     {
-        if (ImGui.BeginTabBar("MainWindow###111dadadadad"))
-        {
-            DrawMain();
-            if (loggingwayManager.LoginState != LoggingwayLoginState.LoggedIn)
-            {
-                ImGui.EndTabBar();
-                return;
-            }
-            DrawCharacters(mainView.Characters);
-            DrawEncounterBrowser(mainView.Encounters);
-            DrawLeaderboardBrowser(mainView.Leaderboard);
-            ImGui.EndTabBar();
-        }
-
-    }
-
-    public void DrawMain()
-    {
-        if (!ImGui.BeginTabItem("LoginStatus###LGLOGINSTATUS1111"))
-            return;
-        if (configuration.EnableLoggingwayIntegration)
-        {
-            ImGui.Indent();
-            ImGui.Text("Login Status:");
-            ImGui.SameLine();
-            if (loggingwayManager.LoginState == LoggingwayLoginState.NotLoggedIn)
-            {
-                ImGui.Text("You are not logged in to Loggingway. You may log in to enable automatic report uploads.");
-            }
-            if (loggingwayManager.LoginState == LoggingwayLoginState.LoggedIn)
-            {
-                ImGui.TextColored(UIHelpers.ColGreen, "Logged in");
-                if (ImGui.Button("Logout"))
-                {
-                    _ = loggingwayManager.Logout();
-                }
-            }
-            else if (loggingwayManager.LoginState == LoggingwayLoginState.RestoringSession)
-            {
-                ImGui.TextDisabled("Restoring session...");
-            }
-            else if (loggingwayManager.LoginState == LoggingwayLoginState.LoggingIn)
-            {
-                ImGui.Text("Waiting for you to log in through your browser...");
-                if (ImGui.Button("Cancel"))
-                {
-                    loggingwayManager.CancelPendingFlow();
-                }
-            }
-            else
-            {
-                if (ImGui.Button("Login to Loggingway"))
-                {
-                    _ = loggingwayManager.StartLoginProcedureAsync();
-                }
-            }
-            if (loggingwayManager.LoginState == LoggingwayLoginState.LoggingError)
-            {
-                ImGui.Text("Error while trying to log in");
-                ImGui.Text(loggingwayManager.LoginException);
-            }
-        }
-        else
-        {
-            ImGui.Text("You've disabled Loggingway integration. Enable it in the settings to upload reports automatically and consults leaderboards");
-        }
-        ImGui.EndTabItem();
-    }
-
-    public void DrawCharacters(OperationState<IReadOnlyList<Character>> characters)
-    {
-        if (!ImGui.BeginTabItem("Associated Characters###LGASSOCIATEDCHAR222"))
-            return;
-
-        ImGui.Text("Those are the characters associated with your Loggingway account. Only reports for those characters will be accepted");
-        if (characters.IsLoading)
-        {
-            _isDisabledThisFrame = true;//this is needed to fix an imgui assert where EndDisabled or BeginDisabled is called without it's matching bro
-            ImGui.BeginDisabled();//because the state of IsLoading can change mid frame, TODO: containerize this logic in a helper method
-        }
-        if (ImGui.Button("Refresh###CharactersRefresh123"))
+        var loggedIn = loggingwayManager.LoginState == LoggingwayLoginState.LoggedIn;
+        if (loggedIn && !_wasLoggedIn)
         {
             mainView.RefreshCharacters();
+            mainView.RefreshEncounters(0);
         }
-        if (characters.IsLoading && _isDisabledThisFrame)
+        if (!loggedIn)
+            _selectedEncounterId = 0;
+        _wasLoggedIn = loggedIn;
+
+        DrawHeader(loggedIn);
+        ImGui.Separator();
+
+        if (!configuration.EnableLoggingwayIntegration || !loggedIn)
         {
-            _isDisabledThisFrame = false;
-            ImGui.EndDisabled();
+            DrawSignIn();
+            return;
         }
-        // Status indicator
+
+        var avail = ImGui.GetContentRegionAvail();
+        var spacing = ImGui.GetStyle().ItemSpacing;
+        using (var left = ImRaii.Child("##dashleft", new Vector2(MathF.Floor(avail.X * 0.4f), avail.Y), false))
+        {
+            if (left)
+            {
+                var rankingsH = MathF.Floor(avail.Y * 0.3f);
+                Card("##characters", "Characters", new Vector2(0, 80), DrawCharacters, DrawCharactersActions);
+                Card("##encounters", "Recent encounters", new Vector2(0, -rankingsH - spacing.Y), DrawEncounters, DrawEncountersActions);
+                Card("##rankings", "My rankings", new Vector2(0, 0), DrawRankings, DrawRankingsActions);
+            }
+        }
         ImGui.SameLine();
-        switch (characters.Status)
+        using (var right = ImRaii.Child("##dashright", new Vector2(0, avail.Y), false))
         {
-            case OperationStatus.Idle:
-                ImGui.TextDisabled("Not loaded");
+            if (right)
+            {
+                Card("##details", "Encounter details", new Vector2(0, MathF.Floor(avail.Y * 0.42f)), DrawEncounterDetails);
+                Card("##leaderboard", "Leaderboard", new Vector2(0, 0), DrawLeaderboard, DrawLeaderboardActions);
+            }
+        }
+    }
+
+    private void DrawHeader(bool loggedIn)
+    {
+        ImGui.AlignTextToFramePadding();
+        if (!configuration.EnableLoggingwayIntegration)
+            ImGui.TextDisabled("Integration disabled");
+        else if (loggedIn)
+            ImGui.TextUnformatted("Logged in");
+        else
+            ImGui.TextDisabled("Not logged in");
+
+        string[] buttons = loggedIn ? ["Logout", "Meter", "Settings"] : ["Meter", "Settings"];
+        var style = ImGui.GetStyle();
+        var rightW = buttons.Sum(b => ImGui.CalcTextSize(b).X + style.FramePadding.X * 2) + style.ItemSpacing.X * (buttons.Length - 1);
+        ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - rightW);
+        if (loggedIn)
+        {
+            if (ImGui.Button("Logout"))
+                _ = loggingwayManager.Logout();
+            ImGui.SameLine();
+        }
+        if (ImGui.Button("Meter"))
+            plugin.ToggleMeterUi();
+        ImGui.SameLine();
+        if (ImGui.Button("Settings"))
+            plugin.ToggleConfigUi();
+    }
+
+    private void DrawSignIn()
+    {
+        ImGui.Spacing();
+        if (!configuration.EnableLoggingwayIntegration)
+        {
+            ImGui.TextWrapped("LoggingWay integration is disabled. Enable it in the settings to upload reports automatically and browse rankings and leaderboards.");
+            return;
+        }
+
+        switch (loggingwayManager.LoginState)
+        {
+            case LoggingwayLoginState.RestoringSession:
+                ImGui.TextDisabled("Restoring session...");
                 break;
-            case OperationStatus.Loading:
-                ImGui.TextDisabled("Loading...");
+            case LoggingwayLoginState.LoggingIn:
+                ImGui.TextWrapped("Waiting for you to log in through your browser...");
+                if (ImGui.Button("Cancel"))
+                    loggingwayManager.CancelPendingFlow();
                 break;
-            case OperationStatus.Success:
-                ImGui.TextColored(new Vector4(0, 1, 0, 1), $"OK");
-                if (characters.LastUpdated.HasValue)
+            default:
+                ImGui.TextWrapped("Log in to upload your encounters automatically and see your rankings. The meter works without an account.");
+                if (ImGui.Button("Login to LoggingWay"))
+                    _ = loggingwayManager.StartLoginProcedureAsync();
+                if (loggingwayManager.LoginState == LoggingwayLoginState.LoggingError)
                 {
-                    ImGui.SameLine();
-                    ImGui.TextDisabled($"(updated {characters.LastUpdated.Value.ToLocalTime():HH:mm:ss})");
+                    ImGui.Spacing();
+                    ImGui.TextUnformatted("Error while trying to log in");
+                    ImGui.TextWrapped(loggingwayManager.LoginException);
                 }
                 break;
-            case OperationStatus.Error:
-                ImGui.TextColored(new Vector4(1, 0, 0, 1), $"Error: {characters.Error?.Message ?? "Unknown error"}");
-                break;
+        }
+    }
+
+    private void DrawCharactersActions()
+    {
+        StatusInline(mainView.Characters);
+        var style = ImGui.GetStyle();
+        RightAlign(ImGui.CalcTextSize("Refresh").X + ImGui.CalcTextSize("Add").X + style.FramePadding.X * 4 + style.ItemSpacing.X);
+        using (ImRaii.Disabled(mainView.Characters.IsLoading))
+        {
+            if (ImGui.SmallButton("Refresh##chars"))
+                mainView.RefreshCharacters();
         }
         ImGui.SameLine();
-        if (ImGui.Button("Add characters via XIVAuth"))
-        {
+        if (ImGui.SmallButton("Add"))
             _ = loggingwayManager.StartCharacterEnrollAsync();
-        }
-
-        // Character list
-        if (characters.Data != null)
-        {
-            foreach (var character in characters.Data)
-            {
-                ImGui.Text($"{character.Name}@{character.Homeworld} - {character.Datacenter}");
-            }
-        }
-
-        ImGui.EndTabItem();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Add characters via XIVAuth");
     }
 
-    public void DrawEncounterBrowser(OperationState<IReadOnlyList<Encounter>> encounters)
+    private void DrawCharacters()
     {
-        if (!ImGui.BeginTabItem("My Encounters###LGENCOUNTERLISTTAB33333"))
+        var data = mainView.Characters.Data;
+        if (data == null || data.Count == 0)
+        {
+            ImGui.TextDisabled("No characters linked yet");
             return;
-        // ── Left panel: encounter list ──────────────────────────────────────
-        using (ImRaii.Child("EncounterList##LGENCOUNTERLISTCHILD222", new Vector2(260, 0), true))
-        {
-            DrawEncounterList(encounters);
         }
-
-        ImGui.SameLine();
-
-        // ── Right panel: player stat card ───────────────────────────────────
-        using (ImRaii.Child("EncounterDetails##LGCHILDENCOUNTERDETAIL111", new Vector2(0, 0), false))
+        foreach (var character in data)
         {
-
-            if (_selectedIdx >= 0 && encounters.Data is not null && _selectedIdx < encounters.Data.Count)
-            {
-                var enc = encounters.Data[_selectedIdx];
-                DrawPlayerCard(mainView.Breakdown);
-            }
-            else
-            {
-                var avail = ImGui.GetContentRegionAvail();
-                ImGui.SetCursorPos(new Vector2((avail.X - 240) * 0.5f, avail.Y * 0.45f));
-                ImGui.TextColored(UIHelpers.ColMuted, "Select an encounter on the left");
-            }
-
-        }
-
-        ImGui.EndTabItem();
-    }
-
-    public void DrawEncounterList(OperationState<IReadOnlyList<Encounter>> encounters)
-    {
-        ImGui.Text("Select an encounter to view its details");
-        if (encounters.IsLoading)
-        {
-            ImGui.BeginDisabled();
-            _isDisabledThisFrame = true;
-        }
-        if (ImGui.Button("Refresh###EncountersRefresh123"))
-        {
-            mainView.RefreshEncounters(_selectedZoneId);
-        }
-        if (encounters.IsLoading && _isDisabledThisFrame)
-        {
-            _isDisabledThisFrame = false;
-            ImGui.EndDisabled();
-        }
-        // Status indicator
-        ImGui.SameLine();
-        switch (encounters.Status)
-        {
-            case OperationStatus.Idle:
-                ImGui.TextDisabled("Not loaded");
-                break;
-            case OperationStatus.Loading:
-                ImGui.TextDisabled("Loading...");
-                break;
-            case OperationStatus.Success:
-                ImGui.TextColored(new Vector4(0, 1, 0, 1), $"OK");
-                if (encounters.LastUpdated.HasValue)
-                {
-                    ImGui.SameLine();
-                    ImGui.TextDisabled($"(updated {encounters.LastUpdated.Value.ToLocalTime():HH:mm:ss})");
-                }
-                break;
-            case OperationStatus.Error:
-                ImGui.TextColored(new Vector4(1, 0, 0, 1), $"Error: {encounters.Error?.Message ?? "Unknown error"}");
-                break;
-        }
-        if (encounters.Data != null)
-        {
-            for (int i = 0; i < encounters.Data.Count; i++)
-            {
-                var enc = encounters.Data[i];
-                bool isSelected = i == _selectedIdx;
-                if (ImGui.Selectable($"{UIHelpers.CfcIdToCfcName(enc.CfcId)} ({UIHelpers.FormatUnixTime(enc.UploadedAt)})", isSelected))
-                {
-                    _selectedIdx = i;
-                    mainView.FindEncounterBreakdown(enc.EncounterId);
-                }
-            }
+            ImGui.TextUnformatted(character.Name);
+            ImGui.SameLine();
+            ImGui.TextDisabled($"{character.Homeworld} ({character.Datacenter})");
         }
     }
 
-    public void DrawPlayerCard(OperationState<EncounterPlayerBreakdown> breakdown)
+    private void DrawEncountersActions()
     {
-        if (breakdown.IsLoading)
+        StatusInline(mainView.Encounters);
+        RightAlign(ImGui.CalcTextSize("Refresh").X + ImGui.GetStyle().FramePadding.X * 2);
+        using (ImRaii.Disabled(mainView.Encounters.IsLoading))
         {
-            _isDisabledThisFrame = true;
-            ImGui.BeginDisabled();
-        }
-        // Status indicator
-        switch (breakdown.Status)
-        {
-            case OperationStatus.Idle:
-                ImGui.TextDisabled("Not loaded");
-                break;
-            case OperationStatus.Loading:
-                ImGui.TextDisabled("Loading...");
-                break;
-            case OperationStatus.Success:
-                ImGui.TextColored(new Vector4(0, 1, 0, 1), $"OK");
-                if (breakdown.LastUpdated.HasValue)
-                {
-                    ImGui.SameLine();
-                    ImGui.TextDisabled($"(updated {breakdown.LastUpdated.Value.ToLocalTime():HH:mm:ss})");
-                }
-                break;
-            case OperationStatus.Error:
-                ImGui.TextColored(new Vector4(1, 0, 0, 1), $"Error: {breakdown.Error?.Message ?? "Unknown error"}");
-                break;
-        }
-        if (breakdown.Data != null)
-        {
-            var data = breakdown.Data;
-            ImGui.Text($"{data.Name} - {UIHelpers.JobIdToClassJob(data.JobId)}");//missing job id here
-            UIHelpers.StatRow("Pscore", data.Pscore.ToString("F1"), UIHelpers.ColAccent);
-            UIHelpers.StatRow("DPS", data.Dps.ToString("F1"), UIHelpers.ColAccent);
-            UIHelpers.StatRow("HPS", data.Hps.ToString("F1"), UIHelpers.ColAccent);
-            UIHelpers.StatRow("Total Hits", $"{data.TotalHits}", UIHelpers.ColAccent);
-            UIHelpers.StatRow("Duration", UIHelpers.FormatDuration(data.Duration), UIHelpers.ColAccent);
-            UIHelpers.StatRow("Damage Total", $"{data.TotalDamage}", UIHelpers.ColAccent);
-            UIHelpers.StatRow("Rank", $"{data.Rank} / {data.TotalRanked}", UIHelpers.ColAccent);
-        }
-        if (breakdown.IsLoading && _isDisabledThisFrame)
-        {
-            _isDisabledThisFrame = false;
-            ImGui.EndDisabled();
+            // cfcId 0 means all duties
+            if (ImGui.SmallButton("Refresh##encs"))
+                mainView.RefreshEncounters(0);
         }
     }
 
-    public void DrawLeaderboardBrowser(OperationState<IReadOnlyList<LeaderBoardEntry>> leaderboard)
+    private void DrawEncounters()
     {
-        if (!ImGui.BeginTabItem("Leaderboards###LGBLEADERBOARDTAB44444"))
+        var data = mainView.Encounters.Data;
+        if (data == null || data.Count == 0)
+        {
+            ImGui.TextDisabled("No uploaded encounters yet");
             return;
-        if (leaderboard.Data == null)
-        {
-            ImGui.Text("Select a duty to see the leaderboard");
         }
-        switch (leaderboard.Status)
+
+        using var table = ImRaii.Table("##enctable", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit, ImGui.GetContentRegionAvail());
+        if (!table)
+            return;
+        ImGui.TableSetupColumn("Duty", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Uploaded");
+        foreach (var enc in data)
         {
-            case OperationStatus.Idle:
-                ImGui.TextDisabled("Not loaded");
-                break;
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            if (ImGui.Selectable($"{UIHelpers.CfcIdToCfcName(enc.CfcId)}##{enc.EncounterId}", enc.EncounterId == _selectedEncounterId, ImGuiSelectableFlags.SpanAllColumns))
+                _selectedEncounterId = enc.EncounterId;
+            ImGui.TableNextColumn();
+            ImGui.TextDisabled(UIHelpers.FormatUnixTime(enc.UploadedAt));
+        }
+    }
+
+    private void DrawEncounterDetails()
+    {
+        var encounter = mainView.Encounters.Data?.FirstOrDefault(e => e.EncounterId == _selectedEncounterId);
+        if (encounter == null)
+        {
+            ImGui.TextDisabled("Select an encounter");
+            return;
+        }
+
+        mainView.EnsureBreakdown(_selectedEncounterId);
+        var breakdown = mainView.Breakdown;
+        ImGui.TextUnformatted(UIHelpers.CfcIdToCfcName(encounter.CfcId));
+        ImGui.SameLine();
+        if (mainView.BreakdownEncounterId != _selectedEncounterId)
+            ImGui.TextDisabled("Loading...");
+        else
+            StatusInline(breakdown);
+
+        if (breakdown.Data is not { } data || breakdown.IsLoading || mainView.BreakdownEncounterId != _selectedEncounterId)
+            return;
+
+        ImGui.TextDisabled($"{data.Name}, {UIHelpers.JobIdToClassJob(data.JobId)}");
+
+        using var table = ImRaii.Table("##detailstats", 4, ImGuiTableFlags.SizingStretchProp);
+        if (!table)
+            return;
+        var hits = Math.Max(data.TotalHits, 1);
+        // rank 0 means the encounter failed to process or was deleted
+        StatPair("pScore", data.Pscore.ToString("F1"));
+        StatPair("Rank", data.Rank == 0 ? "Unranked" : $"#{data.Rank} / {data.TotalRanked}");
+        StatPair("DPS", data.Dps.ToString("N0"));
+        StatPair("Global", data.GlobalRank == 0 ? "-" : $"#{data.GlobalRank} / {data.GlobalTotalRank}");
+        StatPair("HPS", data.Hps.ToString("N0"));
+        StatPair("Duration", UIHelpers.FormatDuration(data.Duration));
+        StatPair("Damage", UIHelpers.FormatLargeNumber(data.TotalDamage));
+        StatPair("Healing", UIHelpers.FormatLargeNumber(data.TotalHealing));
+        StatPair("Crit", $"{data.TotalCrits * 100f / hits:F1}%");
+        StatPair("DH", $"{data.TotalDirectHits * 100f / hits:F1}%");
+    }
+
+    private void DrawRankingsActions()
+    {
+        StatusInline(mainView.Rankings);
+        if (mainView.Rankings.IsSuccess)
+            ImGui.TextDisabled("(recent uploads)");
+    }
+
+    private void DrawRankings()
+    {
+        mainView.EnsureRankings();
+        var data = mainView.Rankings.Data;
+        if (data == null || data.Count == 0)
+        {
+            ImGui.TextDisabled(mainView.Rankings.IsLoading ? "Loading..." : "Upload encounters to see rankings");
+            return;
+        }
+
+        using var table = ImRaii.Table("##rankingtable", 3, ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingStretchProp, ImGui.GetContentRegionAvail());
+        if (!table)
+            return;
+        ImGui.TableSetupColumn("Duty", ImGuiTableColumnFlags.WidthStretch, 1.3f);
+        ImGui.TableSetupColumn("Job", ImGuiTableColumnFlags.WidthFixed);
+        ImGui.TableSetupColumn("Best", ImGuiTableColumnFlags.WidthFixed);
+        foreach (var ranking in data)
+        {
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(UIHelpers.CfcIdToCfcName(ranking.CfcId));
+            ImGui.TableNextColumn();
+            ImGui.TextDisabled(JobAbbreviation(ranking.JobId));
+            ImGui.TableNextColumn();
+            ImGui.TextColored(ParseColor(ranking.Percentile), ranking.Percentile.ToString());
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip($"pScore {ranking.Pscore:F1}, #{ranking.Rank} / {ranking.TotalRanked}");
+        }
+    }
+
+    private void DrawLeaderboardActions()
+    {
+        StatusInline(mainView.Leaderboard);
+        RightAlign(ImGui.CalcTextSize("Refresh").X + ImGui.GetStyle().FramePadding.X * 2);
+        using (ImRaii.Disabled(mainView.Leaderboard.IsLoading || _leaderboardCfc.RowId == 0))
+        {
+            if (ImGui.SmallButton("Refresh##leader"))
+                mainView.RefreshLeaderBoard();
+        }
+    }
+
+    private void DrawLeaderboard()
+    {
+        if (_leaderboardCfc.RowId == 0 && mainView.Encounters.Data?.FirstOrDefault() is { } latest)
+            _leaderboardCfc = contents.GetRow(latest.CfcId);
+
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X * 0.6f);
+        DrawDutyPicker();
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(-1);
+        DrawJobPicker();
+
+        if (_leaderboardCfc.RowId == 0)
+        {
+            ImGui.TextDisabled("Pick a duty");
+            return;
+        }
+
+        mainView.EnsureLeaderBoard(_leaderboardCfc.RowId, _leaderboardJob.RowId);
+        var leaderboard = mainView.Leaderboard;
+        if (mainView.LeaderboardKey != (_leaderboardCfc.RowId, _leaderboardJob.RowId) || leaderboard.Data is not { } data)
+        {
+            ImGui.TextDisabled(leaderboard.IsError ? "Could not load the leaderboard" : "Loading...");
+            return;
+        }
+        if (data.Entries.Count == 0)
+        {
+            ImGui.TextDisabled("No ranked parses yet");
+            return;
+        }
+
+        ImGui.TextDisabled(data.TotalRanked > data.Entries.Count ? $"Top {data.Entries.Count} of {data.TotalRanked}" : $"{data.TotalRanked} ranked");
+
+        var ownKeys = mainView.Characters.Data?.Select(c => c.PersistentKey).Where(k => k.Length > 0).ToHashSet() ?? [];
+        using var table = ImRaii.Table("##leadertable", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit, ImGui.GetContentRegionAvail());
+        if (!table)
+            return;
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn("#");
+        ImGui.TableSetupColumn("Player", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Job");
+        ImGui.TableSetupColumn("pScore");
+        ImGui.TableHeadersRow();
+        foreach (var entry in data.Entries)
+        {
+            ImGui.TableNextRow();
+            if (entry.Character != null && ownKeys.Contains(entry.Character.PersistentKey))
+                ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg1, ImGui.ColorConvertFloat4ToU32(UIHelpers.ColRowHovered));
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(entry.Rank.ToString());
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(entry.Character == null ? "Unknown" : $"{entry.Character.Name}@{entry.Character.Homeworld}");
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(JobAbbreviation(entry.JobId));
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(entry.Pscore.ToString("F1"));
+        }
+    }
+
+    private void DrawDutyPicker()
+    {
+        var preview = _leaderboardCfc.RowId != 0 ? _leaderboardCfc.Name.ToString() : "Duty";
+        using var combo = ImRaii.Combo("##dutypicker", preview, ImGuiComboFlags.HeightLarge);
+        if (!combo)
+            return;
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##dutyfilter", "Search duties...", ref _dutyFilter, 300);
+        ImGui.Separator();
+        var any = false;
+        foreach (var cfc in contents)
+        {
+            var name = cfc.Name.ToString();
+            if (name.Length == 0 || name.IndexOf(_dutyFilter, StringComparison.OrdinalIgnoreCase) == -1)
+                continue;
+            any = true;
+            if (ImGui.Selectable($"{name}##{cfc.RowId}", cfc.RowId == _leaderboardCfc.RowId))
+                _leaderboardCfc = cfc;
+        }
+        if (!any)
+            ImGui.TextDisabled("No matches found");
+    }
+
+    private void DrawJobPicker()
+    {
+        var preview = _leaderboardJob.RowId != 0 ? _leaderboardJob.Abbreviation.ToString() : "All jobs";
+        using var combo = ImRaii.Combo("##jobpicker", preview, ImGuiComboFlags.HeightLarge);
+        if (!combo)
+            return;
+        if (ImGui.Selectable("All jobs", _leaderboardJob.RowId == 0))
+            _leaderboardJob = default;
+        foreach (var job in combatJobs)
+        {
+            if (ImGui.Selectable($"{job.Name}##{job.RowId}", job.RowId == _leaderboardJob.RowId))
+                _leaderboardJob = job;
+        }
+    }
+
+    private string JobAbbreviation(uint jobId) =>
+        combatJobs.FirstOrDefault(j => j.RowId == jobId) is { RowId: not 0 } job ? job.Abbreviation.ToString() : jobId.ToString();
+
+    private static void Card(string id, string title, Vector2 size, Action body, Action? actions = null)
+    {
+        using var child = ImRaii.Child(id, size, true);
+        if (!child)
+            return;
+        ImGui.TextUnformatted(title);
+        if (actions != null)
+        {
+            ImGui.SameLine();
+            actions();
+        }
+        ImGui.Separator();
+        body();
+    }
+
+    private static void StatPair(string label, string value)
+    {
+        ImGui.TableNextColumn();
+        ImGui.TextDisabled(label);
+        ImGui.TableNextColumn();
+        ImGui.TextUnformatted(value);
+    }
+
+    private static void StatusInline<T>(OperationState<T> state)
+    {
+        switch (state.Status)
+        {
             case OperationStatus.Loading:
                 ImGui.TextDisabled("Loading...");
                 break;
-            case OperationStatus.Success:
-                ImGui.TextColored(new Vector4(0, 1, 0, 1), $"OK");
-                if (leaderboard.LastUpdated.HasValue)
-                {
-                    ImGui.SameLine();
-                    ImGui.TextDisabled($"(updated {leaderboard.LastUpdated.Value.ToLocalTime():HH:mm:ss})");
-                }
-                break;
             case OperationStatus.Error:
-                ImGui.TextColored(new Vector4(1, 0, 0, 1), $"Error: {leaderboard.Error?.Message ?? "Unknown error"}");
+                ImGui.TextUnformatted("Error");
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip(state.Error?.Message ?? "Unknown error");
                 break;
         }
-        //Based on the plugin filter combo in the dalamud console
-        //https://github.com/goatcorp/Dalamud/blob/master/Dalamud/Interface/Internal/Windows/ConsoleWindow.cs#L705
-        string resolvedName = _selectedCfc.RowId != 0 ? _selectedCfc.Name.ToString() : "Duty name";
-        if (ImGui.BeginCombo("Duty Picker###DUTYPICKERLGLEADER", resolvedName, ImGuiComboFlags.HeightLarge))
-        {
-            var sourceNames = contents.Where(c => c.Name != "")//remove empty or null entries
-                              .Where(c => c.Name.ToString().IndexOf(_filter, StringComparison.OrdinalIgnoreCase) != -1)
-                              .ToList();
-            ImGui.PushItemWidth(ImGui.GetContentRegionAvail().X);
-            ImGui.InputTextWithHint("##ContentSearchFilter", "Search duties...", ref _filter, 300);
-            ImGui.Separator();
+    }
 
-            if (!sourceNames.Any())
-            {
-                ImGui.Text("No matches found");
-            }
+    private static Vector4 ParseColor(int percentile) => percentile switch
+    {
+        >= 100 => new Vector4(0.90f, 0.80f, 0.50f, 1f),
+        >= 95 => new Vector4(1.00f, 0.50f, 0.00f, 1f),
+        >= 75 => new Vector4(0.64f, 0.21f, 0.93f, 1f),
+        >= 50 => new Vector4(0.00f, 0.44f, 1.00f, 1f),
+        >= 25 => new Vector4(0.12f, 1.00f, 0.00f, 1f),
+        _ => new Vector4(0.40f, 0.40f, 0.40f, 1f),
+    };
 
-            foreach (ContentFinderCondition selectable in sourceNames)
-            {
-                if (ImGui.Selectable(selectable.Name.ToString(), selectable.RowId == _selectedCfc.RowId))
-                {
-                    _selectedCfc = selectable;
-                    if (_FilterByJob && _selectedJob.RowId != 0 && _selectedCfc.RowId != 0)
-                    {
-                        mainView.RefreshLeaderBoard(_selectedCfc.RowId, _selectedJob.RowId);
-                    }
-                    else
-                    {
-                        mainView.RefreshLeaderBoard(_selectedCfc.RowId);
-                    }
-
-                }
-            }
-            ImGui.EndCombo();
-        }
-        string resolvedJobName = _selectedJob.RowId != 0 ? _selectedJob.Name.ToString() : "All jobs";
-        if (ImGui.BeginCombo("Job Filter###JOBFILTERCOMBOLGLEADER", resolvedJobName, ImGuiComboFlags.HeightLarge))
-        {
-            var jobList = classJobs.Where(c => c.RowId != 0)//remove empty or null entries
-                .Where(c => c.ClassJobCategory.RowId == 30 || c.ClassJobCategory.RowId == 31)//Disciples of war and magic
-                .Distinct()              
-                .ToList();
-            foreach (var job in jobList)
-            {
-                if (ImGui.Selectable(job.Name.ToString() + "##JOBLABELS", job.RowId == _selectedJob.RowId))
-                {
-                    _selectedJob = job;
-                    if (_FilterByJob && _selectedJob.RowId != 0 && _selectedCfc.RowId != 0)
-                    {
-                        mainView.RefreshLeaderBoard(_selectedCfc.RowId, _selectedJob.RowId);
-                    }
-                }
-            }
-            ImGui.EndCombo();
-        }
-        ImGui.SameLine();
-        ImGui.Checkbox("Filter by job###FILJOBLGLEADER", ref _FilterByJob);
-        foreach (var entry in mainView.Leaderboard.Data ?? Array.Empty<LeaderBoardEntry>())
-        {
-            ImGui.Text($"{entry.Char?.Name ?? "Unknown"} - {UIHelpers.JobIdToClassJob(entry.Jobid)} - Pscore: {entry.Psccore:F1} - Rank: {entry.Rank}");
-        }
-        ImGui.EndTabItem();
+    private static void RightAlign(float width)
+    {
+        ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - width);
     }
 }

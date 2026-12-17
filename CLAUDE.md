@@ -6,9 +6,11 @@ LoggingWay Dalamud plugin for FFXIV. It hooks game packet handlers to parse comb
 ## Tech stack
 - C# on `Dalamud.NET.Sdk` (see `LoggingWayPlugin/LoggingWayPlugin.csproj`), with nullable and unsafe code enabled and LangVersion preview
 - FFXIVClientStructs, Lumina, and Reloaded.Hooks come from Dalamud
-- Protobuf messages are generated from the `Proto/` git submodule (`Proto/combat_events.proto`, `GrpcServices="None"`). They're used for combat events and as API DTOs (proto3 JSON mapping)
+- The `Proto/` git submodule is shared with the server:
+  - `Proto/LoggingWay.Contracts`: the encounter upload (MessagePack, integer keys and union tags, never renumber them) and the JSON API response DTOs
+  - `Proto/combat_events.proto` (`GrpcServices="None"`): only feeds the live meter now, it goes away once the meter is rebuilt on the recorder's events
 - CsWin32 for Win32 interop (`NativeMethods.txt`)
-- MessagePack 3.x for local raw logs. Stay on 3.x: 4.x is a different API
+- MessagePack 3.x for local raw logs and the encounter upload. Stay on 3.x: 4.x is a different API, and the server must use the same version
 - Unscrambler.XIV deobfuscates zone packets. Bump it every game patch, or logs get written with `deobfuscated: false`
 
 ## Build
@@ -19,15 +21,19 @@ LoggingWay Dalamud plugin for FFXIV. It hooks game packet handlers to parse comb
 ## Layout (`LoggingWayPlugin/`)
 - `Plugin.cs`: entry point. Wires together the hooks, parsers, RPC manager, windows, and commands (`/loggingway`, `/loggingwaymeter`)
 - `Service.cs`: static Dalamud service locator
-- `Configuration.cs`: plugin config (gRPC endpoint, session, UI toggles, encounter timeout)
+- `Configuration.cs`: plugin config (API endpoint, session, UI toggles, encounter timeout)
 - `Providers/`: event sources
   - `IProvider`: exposes the `OnNewCombatEvent` event, which emits `Proto.CombatEvent`
-  - `PacketHandlersHooks`: hooks ActionEffect, ActorControl, and EffectResult and converts them into proto events
+  - `PacketHandlersHooks`: hooks ActionEffect, ActorControl, and EffectResult and converts them into proto events. ActionEffect and ActorControl are also forwarded to `EncounterRecorder`
   - `ProtoMapper`: maps job gauges to proto messages
 - `Parsers/`: consumers of provider events
   - `DamageParser`: live DPS/HPS meter data
-  - `LoggingParser`: encounter start/end detection, event queuing, and upload through `LoggingwayManager`
   - `DebugParser`: debug output
+- `Recording/`: what gets uploaded, built from the contracts rather than the proto events
+  - `EncounterRecorder`: one encounter per pull (duty start/recommence to wipe/clear, dropped on territory change). Records actions, hits and ticks from the hooks, and uploads clears and wipes (wipes are not ranked) as brotli compressed MessagePack
+  - `EncounterLog`: monotonic clock, events and the actor table. Only the local player's side is kept: their and their pets' actions, what hits them, and enemies for the fight timeline. Other players only appear as job and level
+  - `StatePoller`: per-frame diffs for what has no hook: statuses, casts, HP/MP/shield, targetability, the local player's stats and gauge (gauge only on non-timer changes)
+  - `GaugeMapper`: Dalamud job gauges to contract gauges
 - `Api/`: REST backend client
   - `LoggingwayApiClient`: HttpClient, routes, and bearer access/refresh tokens with single-flight refresh
   - `LoggingwayManager`: façade for the UI and parsers. Handles login state and the browser flows, and pushes every call off the framework thread
@@ -53,11 +59,14 @@ LoggingWay Dalamud plugin for FFXIV. It hooks game packet handlers to parse comb
 ## Data flow
 Zone frames → `PacketCapture` → `LogManager`/`LogWriter` → `<config dir>/logs/*.lwlog` (local only, not uploaded yet)
 
-Game packets → `PacketHandlersHooks` → `CombatEvent` (proto) → `DamageParser` (meter UI) and `LoggingParser` (encounter buffer) → `POST encounters` (binary protobuf) → `GET jobs/{id}` polling → `ResultWindow`
+Game packets → `PacketHandlersHooks` → `CombatEvent` (proto) → `DamageParser` (meter UI)
+
+Game packets → `PacketHandlersHooks` + per-frame `StatePoller` → `EncounterRecorder` → `POST encounters` (`EncounterUpload`, MessagePack + brotli) → `GET jobs/{id}` polling (clears only) → `ResultWindow`
 
 ## Planned rework (from the README)
 - ~~Remove the gRPC service dependency~~ (done: replaced by the REST client in `Api/`)
-- Replace the "PlayerJoin" (`PlayerEnterCombat`) handling
+- ~~Replace the "PlayerJoin" (`PlayerEnterCombat`) handling~~ (done for uploads: identity is in the `EncounterUpload` header. The proto event still feeds the meter)
+- Rebuild the live meter on the recorder's events, then drop `combat_events.proto` and Google.Protobuf
 - Expect the Providers, Parsers, and Api layers to change significantly. Don't treat the current structure as stable.
 
 ## Threading rules

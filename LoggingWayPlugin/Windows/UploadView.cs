@@ -1,5 +1,5 @@
 using LoggingWayPlugin.Api;
-using LoggingWayPlugin.Proto;
+using LoggingWay.Contracts;
 using LoggingWayPlugin.RPC;
 using System;
 using System.Net;

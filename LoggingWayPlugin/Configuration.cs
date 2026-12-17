@@ -1,5 +1,5 @@
 using Dalamud.Configuration;
-using LoggingWayPlugin.Proto;
+using LoggingWay.Contracts;
 using LoggingWayPlugin.RPC;
 using LoggingWayPlugin.Logging.Decoding;
 using System;
@@ -74,8 +74,9 @@ public class Configuration : IPluginConfiguration
     public string RefreshToken { get; set; } = string.Empty;
     public DateTime RefreshTokenExpiresAt { get; set; } = DateTime.MinValue;
 
-    public OperationState<IReadOnlyList<Character>> Characters { get; set; } = new();
-    public OperationState<IReadOnlyList<Encounter>> Encounters { get; set; } = new();
+    // Renamed when the DTOs moved out of Proto, so configs saved with the old $type names skip the stale caches instead of failing to load
+    public OperationState<IReadOnlyList<CharacterInfo>> CachedCharacters { get; set; } = new();
+    public OperationState<IReadOnlyList<EncounterSummary>> CachedEncounters { get; set; } = new();
     //Debug values
     public bool OutputEventsToLog { get; set; } = false;
     public bool IsConfigWindowMovable { get; set; } = true;

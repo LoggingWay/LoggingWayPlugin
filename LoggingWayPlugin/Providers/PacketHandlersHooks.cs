@@ -14,6 +14,7 @@ using FFXIVClientStructs.FFXIV.Common.Math;
 using LoggingWayPlugin;
 using LoggingWayPlugin.Events;
 using LoggingWayPlugin.Game;
+using LoggingWayPlugin.Recording;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -50,11 +51,14 @@ public class PacketHandlersHooks : IDisposable,IProvider
     private bool inDownTime = false;
     private uint currentCfcId = 0;
     private Configuration _config;
-    public unsafe PacketHandlersHooks(Configuration config)
+    // Gets the same packets as the proto events, which only the live meter uses now
+    private readonly EncounterRecorder _recorder;
+    public unsafe PacketHandlersHooks(Configuration config, EncounterRecorder recorder)
     {
         Service.Log.Debug("Initializing PacketHandlersHooks");
         Service.GameInteropProvider.InitializeFromAttributes(this);
         _config = config;
+        _recorder = recorder;
         processPacketActionEffectHook =
             Service.GameInteropProvider.HookFromSignature<ProcessPacketActionEffectDelegate>(ActionEffectHandler.Addresses.Receive.String,
                 ProcessPacketActionEffectDetour);
@@ -138,6 +142,7 @@ public class PacketHandlersHooks : IDisposable,IProvider
         GameObjectId* targetEntityIds)
     {
         processPacketActionEffectHook.Original(casterEntityId, casterPtr, targetPos, effectHeader, effectArray, targetEntityIds);
+        _recorder.OnActionEffect(casterEntityId, effectHeader, effectArray, targetEntityIds);
         try
         {
             if (effectHeader->NumTargets == 0)
@@ -301,6 +306,7 @@ public class PacketHandlersHooks : IDisposable,IProvider
         byte param9)
     {
         processPacketActorControlHook.Original(entityId, category, param1, param2, param3, param4, param5, param6, param7, param8, targetId, param9);
+        _recorder.OnActorControl(entityId, category, param1, param2, param3);
         try
         {
 
