@@ -2,6 +2,7 @@ using Dalamud.Configuration;
 using LoggingWay.Contracts;
 using LoggingWayPlugin.RPC;
 using LoggingWayPlugin.Logging.Decoding;
+using LoggingWayPlugin.Meter;
 using System;
 using System.Text.Json.Serialization;
 
@@ -23,44 +24,11 @@ public class Configuration : IPluginConfiguration
     // "<game version>|<Rx/Tx>|<opcode hex>" -> decoder, set from the debug window
     public Dictionary<string, PacketKind> OpcodeOverrides { get; set; } = new();
 
-    public int EncounterEndDelayMs { get; set; } = 5000;
-
     // OverlayPlugin-compatible feed for NativeMeters and ACT overlays. Off by default because IINACT uses the same port
     public bool EnableOverlayServer { get; set; } = false;
     public int OverlayServerPort { get; set; } = 10501;
 
-    //UI Settings
-    // Header
-    public bool ShowHeader = true;
-    public bool ShowTimer = true;
-    public bool ShowZoneName = true;
-    public bool ShowTotalDamage= true;
-    public bool ShowTotalHealed = true;
-    public bool ShowRank = true;
-    public bool ShowMaxHit = true;
-
-    // DPS Table
-    public bool ShowDpsTable = true;
-    public bool ShowDpsName = true;
-    public bool ShowDpsValue = true;
-    public bool ShowDpsPercent = true;
-    public bool ShowDamage = true;
-    public bool ShowSwings = true;
-    public bool ShowDirectHit = true;
-    public bool ShowCritHit = true;
-    public bool ShowCritDirectHit = true;
-    public bool ShowMaxHitColumn = true;
-    public bool ShowDeaths = true;
-
-    // HPS Table
-    public bool ShowHpsTable = true;
-    public bool ShowHpsValue = true;
-    public bool ShowHpsPercent = true;
-    public bool ShowHealed = true;
-    public bool ShowEffectiveHeal = true;
-    public bool ShowShield = true;
-    public bool ShowOverheal = true;
-
+    public MeterScope MeterScope { get; set; } = MeterScope.Party;
 
     // Loggingway related settings
     public bool EnableLoggingwayIntegration { get; set; } = true;
@@ -78,7 +46,6 @@ public class Configuration : IPluginConfiguration
     public OperationState<IReadOnlyList<CharacterInfo>> CachedCharacters { get; set; } = new();
     public OperationState<IReadOnlyList<EncounterSummary>> CachedEncounters { get; set; } = new();
     //Debug values
-    public bool OutputEventsToLog { get; set; } = false;
     public bool IsConfigWindowMovable { get; set; } = true;
 
     

@@ -16,31 +16,4 @@ public static class Extensions {
     {
         return new DateTimeOffset(dateTime).ToUnixTimeMilliseconds();
     }
-
-    public static unsafe Proto.EventSnapshot CreateSnapshot(BattleChara* battleChara) {
-        List<Proto.StatusEffectSnapshot> statusEffects = new List<Proto.StatusEffectSnapshot>();
-        for (int i = 0; i < battleChara->StatusManager.NumValidStatuses; i++)
-        {
-            Status? s = battleChara->StatusManager.Status[i];
-            if (s != null && s.Value.StatusId != 0)
-            {
-                statusEffects.Add(new Proto.StatusEffectSnapshot{
-                    Id =  s.Value.StatusId, 
-                    SourceId = s.Value.SourceObject.ObjectId, 
-                    StackCount = s.Value.Param 
-                });
-            }
-        }
-        var protoSnapshot = new Proto.EventSnapshot
-        {
-            CurrentHp = battleChara->Health,
-            MaxHp = battleChara->MaxHealth,
-            BarrierPercent = 0
-        };
-            foreach (var effect in statusEffects)
-            {
-                protoSnapshot.StatusEffects.Add(effect);
-            }
-        return protoSnapshot;
-    }
 }

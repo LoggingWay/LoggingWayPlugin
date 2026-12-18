@@ -14,24 +14,6 @@
         "resolved": "1.2.39",
         "contentHash": "fcFN01tDTIQqDuTwr1jUQK/geofiwjG5DycJQOnC72i1SsLAk1ELe+apBOuZ11UMQG8YKFZG1FgvjZPbqHyatg=="
       },
-      "Google.Protobuf": {
-        "type": "Direct",
-        "requested": "[3.33.4, )",
-        "resolved": "3.33.4",
-        "contentHash": "8uRKKkDp+0Clqz1GqH6aTQtQsDJJyWhw9Owo1jsplIdNR7SIPehLVq4+5zccXkjOVbR6OcjEvL4MlrVSTme2IA=="
-      },
-      "Google.Protobuf.Tools": {
-        "type": "Direct",
-        "requested": "[3.33.4, )",
-        "resolved": "3.33.4",
-        "contentHash": "uSVCY7VOznTPm0/f3IbxWAG8f40rR45l3lZj6p/W9xr4rJmPDfKDeLkYuKORXU+xLdZuZrq1zwqOaMVFCd1LeA=="
-      },
-      "Grpc.Tools": {
-        "type": "Direct",
-        "requested": "[2.76.0, )",
-        "resolved": "2.76.0",
-        "contentHash": "goRzYZVMgQtyLvkWdgTnPycg49hlNxnMkqGGgR3l7nCOm0bUh0YeAneiJ9JFk3XLgF4suQUdETYkl2Mg/TBr0w=="
-      },
       "MessagePack": {
         "type": "Direct",
         "requested": "[3.1.12, )",

@@ -8,7 +8,7 @@ LoggingWay Dalamud plugin for FFXIV. It hooks game packet handlers to parse comb
 - FFXIVClientStructs, Lumina, and Reloaded.Hooks come from Dalamud
 - The `Proto/` git submodule is shared with the server:
   - `Proto/LoggingWay.Contracts`: the encounter upload (MessagePack, integer keys and union tags, never renumber them) and the JSON API response DTOs
-  - `Proto/combat_events.proto` (`GrpcServices="None"`): only feeds the live meter now, it goes away once the meter is rebuilt on the recorder's events
+  - `Proto/combat_events.proto`: no longer compiled by the plugin. It can be dropped from the submodule once the server stops using it
 - CsWin32 for Win32 interop (`NativeMethods.txt`)
 - MessagePack 3.x for local raw logs and the encounter upload. Stay on 3.x: 4.x is a different API, and the server must use the same version
 - Unscrambler.XIV deobfuscates zone packets. Bump it every game patch, or logs get written with `deobfuscated: false`
@@ -21,14 +21,12 @@ LoggingWay Dalamud plugin for FFXIV. It hooks game packet handlers to parse comb
 ## Layout (`LoggingWayPlugin/`)
 - `Plugin.cs`: entry point. Wires together the hooks, parsers, RPC manager, windows, and commands (`/loggingway`, `/loggingwaymeter`)
 - `Service.cs`: static Dalamud service locator
-- `Configuration.cs`: plugin config (API endpoint, session, UI toggles, encounter timeout)
-- `Providers/`: event sources
-  - `IProvider`: exposes the `OnNewCombatEvent` event, which emits `Proto.CombatEvent`
-  - `PacketHandlersHooks`: hooks ActionEffect, ActorControl, and EffectResult and converts them into proto events. ActionEffect and ActorControl are also forwarded to `EncounterRecorder`
-  - `ProtoMapper`: maps job gauges to proto messages
-- `Parsers/`: consumers of provider events
-  - `DamageParser`: live DPS/HPS meter data
-  - `DebugParser`: debug output
+- `Configuration.cs`: plugin config (API endpoint, session, overlay server, meter scope)
+- `Providers/PacketHandlersHooks`: hooks ActionEffect and ActorControl and forwards them to `EncounterRecorder` and `LiveMeter`
+- `Meter/`: the live meter, local only
+  - `LiveMeter`: follows the NativeMeters internal parser rules, so it shows the same numbers as the overlay. An encounter runs from the first in-scope damage to the end of combat (`InCombat`), and an ended one is timed up to its last damage. Pets count for their owner, limit breaks get their own row, and only players and companions are listed. Everyone is tracked, but only in-scope actors (the local player, party, alliance, and their pets) can start an encounter. DoT ticks go to the applier in the packet, or else to the only actor with that status on the target. Anything else is counted as unattributed
+  - `MeterSnapshot`: an immutable copy rebuilt every 500 ms. `View(MeterScope)` returns only the local player (`Self`), the party view (`Party`), or every combatant (`All`). Shares and totals cover only the rows shown
+- `Overlay/`: `OverlayServer` (an OverlayPlugin-compatible WebSocket) and `OverlayBridge`, which publishes the meter's party view as ACT `CombatData`
 - `Recording/`: what gets uploaded, built from the contracts rather than the proto events
   - `EncounterRecorder`: one encounter per pull (duty start/recommence to wipe/clear, dropped on territory change). Records actions, hits and ticks from the hooks, and uploads clears and wipes (wipes are not ranked) as brotli compressed MessagePack
   - `EncounterLog`: monotonic clock, events and the actor table. Only the local player's side is kept: their and their pets' actions, what hits them, and enemies for the fight timeline. Other players only appear as job and level
@@ -54,20 +52,20 @@ LoggingWay Dalamud plugin for FFXIV. It hooks game packet handlers to parse comb
   You can also use `/loggingway log start|stop|split|dump|snapshot|marker <text>`. Dumps include the same narrative lines
 - `RPC/`: holds only `OperationState` and `UploadJobState`, which are UI state. Their namespace stays `RPC` because the saved config embeds `$type` names
 - `Game/`, `Events/`: game enums, structs, and constants for packet decoding
-- `Windows/`: ImGui UI. Main, Config, Parsing (meter), and Result/Upload views
+- `Windows/`: ImGui UI. Main, Config, Meter, Debug, and Result/Upload views. `MeterWindow` mirrors the overlay's default layout. The header button picks the `MeterScope`, and row tooltips hold the details
 
 ## Data flow
 Zone frames → `PacketCapture` → `LogManager`/`LogWriter` → `<config dir>/logs/*.lwlog` (local only, not uploaded yet)
 
-Game packets → `PacketHandlersHooks` → `CombatEvent` (proto) → `DamageParser` (meter UI)
+Game packets → `PacketHandlersHooks` → `LiveMeter` → `MeterSnapshot` → `MeterWindow` and `OverlayBridge` (WebSocket)
 
 Game packets → `PacketHandlersHooks` + per-frame `StatePoller` → `EncounterRecorder` → `POST encounters` (`EncounterUpload`, MessagePack + brotli) → `GET jobs/{id}` polling (clears only) → `ResultWindow`
 
 ## Planned rework (from the README)
 - ~~Remove the gRPC service dependency~~ (done: replaced by the REST client in `Api/`)
 - ~~Replace the "PlayerJoin" (`PlayerEnterCombat`) handling~~ (done for uploads: identity is in the `EncounterUpload` header. The proto event still feeds the meter)
-- Rebuild the live meter on the recorder's events, then drop `combat_events.proto` and Google.Protobuf
-- Expect the Providers, Parsers, and Api layers to change significantly. Don't treat the current structure as stable.
+- ~~Rebuild the live meter, then drop `combat_events.proto` and Google.Protobuf~~ (done: `Meter/` replaces it. It uses the raw hooks rather than the recorder, because the recorder only keeps the local player's side)
+- Expect the Providers, Meter, and Api layers to change significantly. Don't treat the current structure as stable.
 
 ## Threading rules
 - ImGui draw and Framework.Update run on the game's main thread. Never `.Result` or `.Wait()` there, and don't do I/O there

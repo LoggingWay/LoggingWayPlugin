@@ -17,12 +17,6 @@
 
     
   <ItemGroup>
-      <PackageReference Include="Google.Protobuf" Version="3.33.4" />
-      <PackageReference Include="Google.Protobuf.Tools" Version="3.33.4" />
-      <PackageReference Include="Grpc.Tools" Version="2.76.0">
-        <PrivateAssets>all</PrivateAssets>
-        <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-      </PackageReference>
       <PackageReference Include="MessagePack" Version="3.1.12" />
       <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.264">
           <PrivateAssets>all</PrivateAssets>
@@ -51,8 +45,6 @@
 
 
     <ItemGroup>
-      <!-- Live meter events only, until the meter moves to the recorder's events -->
-      <Protobuf Include="../Proto/combat_events.proto" GrpcServices="None" />
       <!-- Encounter upload (MessagePack) and API response DTOs, shared with the server -->
       <ProjectReference Include="../Proto/LoggingWay.Contracts/LoggingWay.Contracts.csproj" />
     </ItemGroup>

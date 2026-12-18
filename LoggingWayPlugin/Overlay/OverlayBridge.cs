@@ -4,28 +4,17 @@ using System.Text.Json;
 using Dalamud.Game;
 using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
-using LoggingWayPlugin.Parsers;
+using LoggingWayPlugin.Meter;
 
 namespace LoggingWayPlugin.Overlay;
 
-// Publishes DamageParser state as ACT CombatData: every value is a string and the local player is named "YOU"
+// Publishes the live meter's default view as ACT CombatData: every value is a string and the local player is named "YOU"
 public sealed class OverlayBridge : IDisposable
 {
     private static readonly TimeSpan UpdateInterval = TimeSpan.FromSeconds(1);
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    private readonly record struct Stats(long Damage, long Healed, int Hits, int Crits, int DirectHits, int CritDirectHits, uint MaxHit, int Deaths)
-    {
-        public static Stats From(DamageParser.CombattantInfo c) =>
-            new(c.TotalDamage, c.TotalHealing, c.HitCount, c.CritCount + c.CritDirectHitCount,
-                c.DirectHitCount + c.CritDirectHitCount, c.CritDirectHitCount, c.MaxHit, c.Deaths);
-
-        public static Stats operator +(Stats a, Stats b) =>
-            new(a.Damage + b.Damage, a.Healed + b.Healed, a.Hits + b.Hits, a.Crits + b.Crits, a.DirectHits + b.DirectHits,
-                a.CritDirectHits + b.CritDirectHits, Math.Max(a.MaxHit, b.MaxHit), a.Deaths + b.Deaths);
-    }
-
-    private readonly DamageParser parser;
+    private readonly LiveMeter meter;
     private readonly Configuration config;
     // Consumers resolve jobs by English abbreviation regardless of client language
     private readonly Dictionary<uint, string> jobAbbreviations;
@@ -35,9 +24,9 @@ public sealed class OverlayBridge : IDisposable
 
     public OverlayServer Server { get; } = new();
 
-    public OverlayBridge(DamageParser parser, Configuration config)
+    public OverlayBridge(LiveMeter meter, Configuration config)
     {
-        this.parser = parser;
+        this.meter = meter;
         this.config = config;
         jobAbbreviations = Service.DataManager.GetExcelSheet<ClassJob>(ClientLanguage.English)
             .ToDictionary(j => j.RowId, j => j.Abbreviation.ToString());
@@ -68,36 +57,30 @@ public sealed class OverlayBridge : IDisposable
             return;
         lastUpdate = now;
 
-        var active = parser.encounterActive;
-        var start = parser.encounterStartTime;
-        if (start == default)
+        var snapshot = meter.Snapshot;
+        if (!snapshot.HasData)
             return;
         // Once an encounter ends its final state is sent once, then nothing until the next pull
-        if (!active && !lastSentActive && start == lastSentEncounterStart)
+        if (!snapshot.Active && !lastSentActive && snapshot.StartedAt == lastSentEncounterStart)
             return;
 
-        var message = BuildCombatData(active, start, now);
+        var message = BuildCombatData(snapshot);
         if (message == null)
             return;
-        if (start != lastSentEncounterStart)
-            Service.Log.Debug($"Overlay: publishing encounter started {start:HH:mm:ss} to {Server.ClientCount} client(s)");
+        if (snapshot.StartedAt != lastSentEncounterStart)
+            Service.Log.Debug($"Overlay: publishing encounter started {snapshot.StartedAt.ToLocalTime():HH:mm:ss} to {Server.ClientCount} client(s)");
         Server.BroadcastCombatData(message);
-        lastSentActive = active;
-        lastSentEncounterStart = start;
+        lastSentActive = snapshot.Active;
+        lastSentEncounterStart = snapshot.StartedAt;
     }
 
-    private byte[]? BuildCombatData(bool active, DateTime start, DateTime now)
+    private byte[]? BuildCombatData(MeterSnapshot snapshot)
     {
-        var combatants = parser.damageCounts.ToArray();
-        if (combatants.Length == 0)
+        var view = snapshot.View(MeterScope.Party);
+        if (view.Rows.Count == 0)
             return null;
 
-        var end = active ? now : parser.encounterEndTime;
-        var duration = TimeSpan.FromSeconds(Math.Max(1, Math.Floor((end - start).TotalSeconds)));
-        var total = combatants.Aggregate(default(Stats), (sum, c) => sum + Stats.From(c.Value));
-        var localName = Service.ObjectTable.LocalPlayer?.Name.TextValue;
-        var zone = Utils.GetCurrentZoneName();
-
+        var duration = snapshot.Duration;
         var buffer = new ArrayBufferWriter<byte>();
         using (var w = new Utf8JsonWriter(buffer))
         {
@@ -105,59 +88,80 @@ public sealed class OverlayBridge : IDisposable
             w.WriteString("type", "CombatData");
 
             w.WriteStartObject("Encounter");
-            w.WriteString("title", zone);
-            w.WriteString("CurrentZoneName", zone);
-            WriteStats(w, total, total, duration);
+            w.WriteString("title", snapshot.EncounterName);
+            w.WriteString("name", snapshot.EncounterName);
+            w.WriteString("CurrentZoneName", snapshot.ZoneName);
+            WriteDuration(w, duration);
+            WriteDamage(w, view.Damage, view.Dps, 100);
+            WriteHealing(w, view.Healed, view.Hps, 100);
+            w.WriteString("deaths", view.Deaths.ToString(Inv));
             w.WriteEndObject();
 
             w.WriteStartObject("Combatant");
-            foreach (var (key, info) in combatants)
+            foreach (var row in view.Rows)
             {
-                var name = key == localName ? "YOU" : key;
+                var c = row.Combatant;
+                var name = c.IsLocalPlayer ? "YOU" : c.Name;
                 w.WriteStartObject(name);
                 w.WriteString("name", name);
-                w.WriteString("Job", jobAbbreviations.GetValueOrDefault(info.JobId, ""));
-                WriteStats(w, Stats.From(info), total, duration);
+                w.WriteString("Job", jobAbbreviations.GetValueOrDefault(c.JobId, ""));
+                WriteDuration(w, duration);
+                WriteDamage(w, c.Damage, row.Dps, row.DamageShare * 100);
+                WriteHealing(w, c.Healed, row.Hps, row.HealShare * 100);
+                w.WriteString("hits", c.Hits.ToString(Inv));
+                w.WriteString("misses", c.Misses.ToString(Inv));
+                w.WriteString("swings", c.Swings.ToString(Inv));
+                w.WriteString("crithits", c.CritHits.ToString(Inv));
+                w.WriteString("crithit%", Percent(c.CritHits, c.Swings, 1));
+                w.WriteString("DirectHitCount", c.DirectHits.ToString(Inv));
+                w.WriteString("DirectHitPct", Percent(c.DirectHits, c.Hits, 1));
+                w.WriteString("CritDirectHitCount", c.CritDirectHits.ToString(Inv));
+                w.WriteString("CritDirectHitPct", Percent(c.CritDirectHits, c.Hits, 1));
+                w.WriteString("maxhit", c.MaxHit > 0 ? $"{c.MaxHitSkill}-{c.MaxHit.ToString(Inv)}" : "");
+                w.WriteString("MAXHIT", c.MaxHit > 0 ? c.MaxHit.ToString(Inv) : "");
+                w.WriteString("heals", c.Heals.ToString(Inv));
+                w.WriteString("critheals", c.CritHeals.ToString(Inv));
+                w.WriteString("critheal%", Percent(c.CritHeals, c.Heals, 1));
+                w.WriteString("maxheal", c.MaxHeal > 0 ? $"{c.MaxHealSkill}-{c.MaxHeal.ToString(Inv)}" : "");
+                w.WriteString("MAXHEAL", c.MaxHeal > 0 ? c.MaxHeal.ToString(Inv) : "");
+                w.WriteString("overHeal", c.OverHeal.ToString(Inv));
+                w.WriteString("OverHealPct", Percent(c.OverHeal, c.Healed, 1));
+                w.WriteString("damagetaken", c.DamageTaken.ToString(Inv));
+                w.WriteString("healstaken", c.HealsTaken.ToString(Inv));
+                w.WriteString("deaths", c.Deaths.ToString(Inv));
                 w.WriteEndObject();
             }
             w.WriteEndObject();
 
-            w.WriteString("isActive", active ? "true" : "false");
+            w.WriteString("isActive", snapshot.Active ? "true" : "false");
             w.WriteEndObject();
         }
         return buffer.WrittenSpan.ToArray();
     }
 
-    private static void WriteStats(Utf8JsonWriter w, Stats s, Stats total, TimeSpan duration)
+    private static void WriteDuration(Utf8JsonWriter w, TimeSpan duration)
     {
-        var seconds = duration.TotalSeconds;
-        var dps = s.Damage / seconds;
-        var hps = s.Healed / seconds;
-
         w.WriteString("duration", FormatDuration(duration));
-        w.WriteString("DURATION", ((long)seconds).ToString(Inv));
-        w.WriteString("damage", s.Damage.ToString(Inv));
-        w.WriteString("damage%", Percent(s.Damage, total.Damage, 0));
-        // We don't track per-combatant active time, so ACT's dps and encdps are the same value here
+        w.WriteString("DURATION", ((long)duration.TotalSeconds).ToString(Inv));
+    }
+
+    // Every combatant's dps is over the whole encounter, so ACT's dps and encdps are the same value here
+    private static void WriteDamage(Utf8JsonWriter w, long damage, double dps, double share)
+    {
+        w.WriteString("damage", damage.ToString(Inv));
+        w.WriteString("damage%", share.ToString("F0", Inv) + "%");
         foreach (var key in new[] { "dps", "encdps" })
             w.WriteString(key, dps.ToString("F2", Inv));
         foreach (var key in new[] { "DPS", "ENCDPS" })
             w.WriteString(key, Math.Round(dps).ToString("F0", Inv));
-        w.WriteString("hits", s.Hits.ToString(Inv));
-        w.WriteString("swings", s.Hits.ToString(Inv));
-        w.WriteString("crithits", s.Crits.ToString(Inv));
-        w.WriteString("crithit%", Percent(s.Crits, s.Hits, 1));
-        w.WriteString("DirectHitCount", s.DirectHits.ToString(Inv));
-        w.WriteString("DirectHitPct", Percent(s.DirectHits, s.Hits, 1));
-        w.WriteString("CritDirectHitCount", s.CritDirectHits.ToString(Inv));
-        w.WriteString("CritDirectHitPct", Percent(s.CritDirectHits, s.Hits, 1));
-        w.WriteString("maxhit", s.MaxHit.ToString(Inv));
-        w.WriteString("MAXHIT", s.MaxHit.ToString(Inv));
-        w.WriteString("healed", s.Healed.ToString(Inv));
-        w.WriteString("healed%", Percent(s.Healed, total.Healed, 0));
+    }
+
+    private static void WriteHealing(Utf8JsonWriter w, long healed, double hps, double share)
+    {
+        w.WriteString("healed", healed.ToString(Inv));
+        w.WriteString("healed%", share.ToString("F0", Inv) + "%");
         w.WriteString("enchps", hps.ToString("F2", Inv));
         w.WriteString("ENCHPS", Math.Round(hps).ToString("F0", Inv));
-        w.WriteString("deaths", s.Deaths.ToString(Inv));
     }
 
     private static string Percent(double part, double whole, int decimals) =>

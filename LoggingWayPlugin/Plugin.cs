@@ -4,11 +4,10 @@ using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
-using LoggingWayPlugin.Parser;
-using LoggingWayPlugin.Parsers;
 using LoggingWayPlugin.Api;
 using LoggingWayPlugin.Logging;
 using LoggingWayPlugin.Logging.Decoding;
+using LoggingWayPlugin.Meter;
 using LoggingWayPlugin.Overlay;
 using LoggingWayPlugin.Providers;
 using LoggingWayPlugin.Recording;
@@ -32,13 +31,12 @@ public sealed class Plugin : IDalamudPlugin
     private ConfigWindow ConfigWindow { get; init; }
     private MainWindow MainWindow { get; init; }
     private ResultWindow ResultWindow { get; init; }
-    private ParsingWindow ParsingWindow { get; init; }
+    private MeterWindow MeterWindow { get; init; }
     private DebugWindow DebugWindow { get; init; }
 
     public readonly PacketHandlersHooks packetHandlersHooks;
-    public readonly DamageParser parser = null!;
+    public readonly LiveMeter liveMeter = null!;
     public readonly EncounterRecorder encounterRecorder = null!;
-    public readonly DebugParser debugParser = null!;
     public readonly LoggingwayManager loggingwayManager = null!;
     public readonly PacketCapture packetCapture = null!;
     public readonly LogManager logManager = null!;
@@ -54,24 +52,20 @@ public sealed class Plugin : IDalamudPlugin
             loggingwayManager = new LoggingwayManager(new LoggingwayApiClient(Configuration));
             Service.Log.Verbose("Initializing Packet Handlers hooks...");
             encounterRecorder = new EncounterRecorder(Configuration, loggingwayManager);
-            packetHandlersHooks = new PacketHandlersHooks(Configuration, encounterRecorder);
-            Service.Log.Verbose("Initializing Parsing module...");
-            parser = new DamageParser(packetHandlersHooks, Configuration);
-            Service.Log.Verbose("Initializing Logging module...");
-
-            debugParser = new DebugParser(packetHandlersHooks, Configuration);
+            liveMeter = new LiveMeter();
+            packetHandlersHooks = new PacketHandlersHooks(Configuration, encounterRecorder, liveMeter);
             Service.Log.Verbose("Initializing raw packet logging...");
             packetCapture = new PacketCapture();
             logManager = new LogManager(Configuration, packetCapture);
             Service.Log.Verbose("Initializing overlay server...");
-            overlayBridge = new OverlayBridge(parser, Configuration);
+            overlayBridge = new OverlayBridge(liveMeter, Configuration);
         }
         catch (Exception ex)
         {
                         Service.Log.Error($"Error during initialization: {ex}");
         }
         MainWindow = new MainWindow(this);
-        ParsingWindow = new ParsingWindow(parser, Configuration);
+        MeterWindow = new MeterWindow(liveMeter, Configuration);
 
         ConfigWindow = new ConfigWindow(this);
         ResultWindow = new ResultWindow(loggingwayManager,Configuration);
@@ -81,7 +75,7 @@ public sealed class Plugin : IDalamudPlugin
             encounterRecorder.ClearUploaded += ResultWindow.view.BeginPolling;
         WindowSystem.AddWindow(ConfigWindow);
         WindowSystem.AddWindow(MainWindow);
-        WindowSystem.AddWindow(ParsingWindow);
+        WindowSystem.AddWindow(MeterWindow);
         WindowSystem.AddWindow(ResultWindow);
         WindowSystem.AddWindow(DebugWindow);
         Service.CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
@@ -117,11 +111,9 @@ public sealed class Plugin : IDalamudPlugin
 
         ConfigWindow.Dispose();
         MainWindow.Dispose();
-        debugParser.Dispose();
-        ParsingWindow.Dispose();
         overlayBridge?.Dispose();
-        parser.Dispose();
         packetHandlersHooks.Dispose();
+        liveMeter?.Dispose();
         encounterRecorder?.Dispose();
         ResultWindow.Dispose();
         DebugWindow.Dispose();
@@ -209,11 +201,11 @@ public sealed class Plugin : IDalamudPlugin
     }
     private void OnDpsCommand(string commnad,string args)
     {
-        ParsingWindow.Toggle();
+        MeterWindow.Toggle();
     }
     
     public void ToggleConfigUi() => ConfigWindow.Toggle();
     public void ToggleMainUi() => MainWindow.Toggle();
     public void ToggleDebugUi() => DebugWindow.Toggle();
-    public void ToggleMeterUi() => ParsingWindow.Toggle();
+    public void ToggleMeterUi() => MeterWindow.Toggle();
 }
