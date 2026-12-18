@@ -1,9 +1,7 @@
-using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
-using Dalamud.Plugin.Services;
 using LoggingWayPlugin.Api;
 using LoggingWayPlugin.Logging;
 using LoggingWayPlugin.Logging.Decoding;
@@ -13,9 +11,6 @@ using LoggingWayPlugin.Providers;
 using LoggingWayPlugin.Recording;
 using LoggingWayPlugin.Windows;
 using System.IO;
-using System.Reflection;
-using System.Runtime.InteropServices;
-using static FFXIVClientStructs.ThisAssembly.Git;
 
 namespace LoggingWayPlugin;
 
@@ -24,105 +19,109 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
 
     private const string CommandName = "/loggingway";
-    private const string DpsCommandName = "/loggingwaymeter";
+    private const string MeterCommandName = "/loggingwaymeter";
     public Configuration Configuration { get; init; }
 
     public readonly WindowSystem WindowSystem = new("LoggingWayPlugin");
-    private ConfigWindow ConfigWindow { get; init; }
-    private MainWindow MainWindow { get; init; }
-    private ResultWindow ResultWindow { get; init; }
-    private MeterWindow MeterWindow { get; init; }
-    private DebugWindow DebugWindow { get; init; }
+    private readonly ConfigWindow ConfigWindow = null!;
+    private readonly MainWindow MainWindow = null!;
+    private readonly ResultWindow ResultWindow = null!;
+    private readonly MeterWindow MeterWindow = null!;
+    private readonly DebugWindow DebugWindow = null!;
+    private readonly LocalEncountersWindow LocalEncountersWindow = null!;
 
-    public readonly PacketHandlersHooks packetHandlersHooks;
+    public readonly PacketHandlersHooks packetHandlersHooks = null!;
     public readonly LiveMeter liveMeter = null!;
     public readonly EncounterRecorder encounterRecorder = null!;
+    public readonly UploadQueue uploadQueue = null!;
     public readonly LoggingwayManager loggingwayManager = null!;
     public readonly PacketCapture packetCapture = null!;
     public readonly LogManager logManager = null!;
-    public readonly OverlayBridge overlayBridge = null!;
-    //public ZoneDownHookManager ZoneDownHooks { get; }
+    // Null when the overlay server could not be set up, everything else works without it
+    public readonly OverlayBridge? overlayBridge;
+
     public Plugin()
     {
         Service.Initialize(PluginInterface);
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         try
         {
-            Service.Log.Verbose("Initializing Loggingway client...");
             loggingwayManager = new LoggingwayManager(new LoggingwayApiClient(Configuration));
-            Service.Log.Verbose("Initializing Packet Handlers hooks...");
-            encounterRecorder = new EncounterRecorder(Configuration, loggingwayManager);
+            uploadQueue = new UploadQueue(Configuration, loggingwayManager);
+            encounterRecorder = new EncounterRecorder(Configuration, uploadQueue);
             liveMeter = new LiveMeter();
             packetHandlersHooks = new PacketHandlersHooks(Configuration, encounterRecorder, liveMeter);
-            Service.Log.Verbose("Initializing raw packet logging...");
             packetCapture = new PacketCapture();
             logManager = new LogManager(Configuration, packetCapture);
-            Service.Log.Verbose("Initializing overlay server...");
-            overlayBridge = new OverlayBridge(liveMeter, Configuration);
+            try
+            {
+                overlayBridge = new OverlayBridge(liveMeter, Configuration);
+            }
+            catch (Exception ex)
+            {
+                Service.Log.Error(ex, "Overlay server failed to initialize");
+            }
+
+            MainWindow = new MainWindow(this);
+            MeterWindow = new MeterWindow(liveMeter, Configuration);
+            ConfigWindow = new ConfigWindow(this);
+            ResultWindow = new ResultWindow(loggingwayManager, Configuration);
+            DebugWindow = new DebugWindow(packetCapture, logManager,
+                new PacketDecoder(packetCapture.GameVersion, Configuration.OpcodeOverrides, Configuration.Save), Configuration);
+            LocalEncountersWindow = new LocalEncountersWindow(uploadQueue, loggingwayManager, Configuration, ShowUploadResult);
+            uploadQueue.ClearUploaded += ResultWindow.view.BeginPolling;
+
+            WindowSystem.AddWindow(ConfigWindow);
+            WindowSystem.AddWindow(MainWindow);
+            WindowSystem.AddWindow(MeterWindow);
+            WindowSystem.AddWindow(ResultWindow);
+            WindowSystem.AddWindow(DebugWindow);
+            WindowSystem.AddWindow(LocalEncountersWindow);
+            Service.CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
+            {
+                HelpMessage = "Display the main UI of LoggingWay. Saved encounters: /loggingway encounters. Debug: /loggingway debug | log start|stop|split|dump|snapshot|marker <text>"
+            });
+            Service.CommandManager.AddHandler(MeterCommandName, new CommandInfo(OnMeterCommand)
+            {
+                HelpMessage = "Display a damage meter from LoggingWay"
+            });
+
+            PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
+            PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
+            PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
         }
         catch (Exception ex)
         {
-                        Service.Log.Error($"Error during initialization: {ex}");
+            // Dalamud does not dispose a plugin whose constructor threw, so whatever got hooked is released here
+            Service.Log.Error(ex, "LoggingWay failed to initialize");
+            Dispose();
+            throw;
         }
-        MainWindow = new MainWindow(this);
-        MeterWindow = new MeterWindow(liveMeter, Configuration);
-
-        ConfigWindow = new ConfigWindow(this);
-        ResultWindow = new ResultWindow(loggingwayManager,Configuration);
-        DebugWindow = new DebugWindow(packetCapture, logManager,
-            new PacketDecoder(packetCapture.GameVersion, Configuration.OpcodeOverrides, Configuration.Save), Configuration);
-        if (encounterRecorder != null)
-            encounterRecorder.ClearUploaded += ResultWindow.view.BeginPolling;
-        WindowSystem.AddWindow(ConfigWindow);
-        WindowSystem.AddWindow(MainWindow);
-        WindowSystem.AddWindow(MeterWindow);
-        WindowSystem.AddWindow(ResultWindow);
-        WindowSystem.AddWindow(DebugWindow);
-        Service.CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
-        {
-            HelpMessage = "Display the main UI of LoggingWay. Debug: /loggingway debug | log start|stop|split|dump|snapshot|marker <text>"
-        });
-        Service.CommandManager.AddHandler(DpsCommandName, new CommandInfo(OnDpsCommand)
-            {
-            HelpMessage = "Display a damage meter from LoggingWay"
-        });
-
-        PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
-
-
-        PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
-
-
-        PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
-
-
-
     }
+
+    // Also called on a partially constructed plugin, so everything may be null
     public void Dispose()
     {
-        // Unregister all actions to not leak anything during disposal of plugin
         PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
-        
-
+        Service.CommandManager.RemoveHandler(CommandName);
+        Service.CommandManager.RemoveHandler(MeterCommandName);
 
         WindowSystem.RemoveAllWindows();
 
-        ConfigWindow.Dispose();
-        MainWindow.Dispose();
+        ConfigWindow?.Dispose();
+        MainWindow?.Dispose();
         overlayBridge?.Dispose();
-        packetHandlersHooks.Dispose();
+        packetHandlersHooks?.Dispose();
         liveMeter?.Dispose();
         encounterRecorder?.Dispose();
-        ResultWindow.Dispose();
-        DebugWindow.Dispose();
-        loggingwayManager.Dispose();
+        uploadQueue?.Dispose();
+        ResultWindow?.Dispose();
+        DebugWindow?.Dispose();
+        loggingwayManager?.Dispose();
         logManager?.Dispose();
         packetCapture?.Dispose();
-
-        Service.CommandManager.RemoveHandler(CommandName);
-        Service.CommandManager.RemoveHandler(DpsCommandName);
     }
 
     private void OnCommand(string command, string args)
@@ -132,6 +131,10 @@ public sealed class Plugin : IDalamudPlugin
         {
             case null:
                 MainWindow.Toggle();
+                break;
+            case "encounters":
+            case "uploads":
+                LocalEncountersWindow.Toggle();
                 break;
             case "packets":
             case "debug":
@@ -199,13 +202,17 @@ public sealed class Plugin : IDalamudPlugin
                 break;
         }
     }
-    private void OnDpsCommand(string commnad,string args)
+    private void OnMeterCommand(string command, string args) => MeterWindow.Toggle();
+
+    private void ShowUploadResult(string jobId)
     {
-        MeterWindow.Toggle();
+        ResultWindow.view.BeginPolling(jobId);
+        ResultWindow.IsOpen = true;
     }
-    
+
     public void ToggleConfigUi() => ConfigWindow.Toggle();
     public void ToggleMainUi() => MainWindow.Toggle();
     public void ToggleDebugUi() => DebugWindow.Toggle();
     public void ToggleMeterUi() => MeterWindow.Toggle();
+    public void ToggleLocalEncountersUi() => LocalEncountersWindow.Toggle();
 }

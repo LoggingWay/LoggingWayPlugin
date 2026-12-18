@@ -3,36 +3,28 @@ using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using LoggingWay.Contracts;
-using LoggingWayPlugin.Api;
 using LoggingWayPlugin.Game;
-using LoggingWayPlugin.Windows;
-using MessagePack;
-using System.IO;
-using System.IO.Compression;
 using ContentFinderCondition = Lumina.Excel.Sheets.ContentFinderCondition;
 using GameFramework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
 
 namespace LoggingWayPlugin.Recording;
 
-// Records each duty pull, from barrier drop to wipe or clear, and uploads it. Only the local player's side of the fight is kept:
+// Records each duty pull, from barrier drop to wipe or clear, and hands it to the UploadQueue. Only the local player's side of the fight is kept:
 // what they and their pets do, what is done to them, and the enemies (casts, statuses, HP, targetability) for the fight timeline.
 // Packet hooks call in for actions and ticks, everything else is polled each frame. All of it runs on the framework thread
 public sealed class EncounterRecorder : IDisposable
 {
     private readonly Configuration _config;
-    private readonly LoggingwayManager _manager;
+    private readonly UploadQueue _queue;
     private EncounterLog? _log;
     private StatePoller? _poller;
     private bool _pollFailed;
     private uint _poppedCfcId;
 
-    // Job id of an uploaded clear, wipes are not ranked so there is nothing to poll for them
-    public event Action<string>? ClearUploaded;
-
-    public EncounterRecorder(Configuration config, LoggingwayManager manager)
+    public EncounterRecorder(Configuration config, UploadQueue queue)
     {
         _config = config;
-        _manager = manager;
+        _queue = queue;
         Service.DutyState.DutyStarted += OnDutyStarted;
         Service.DutyState.DutyRecommenced += OnDutyStarted;
         Service.DutyState.DutyWiped += OnDutyWiped;
@@ -287,39 +279,7 @@ public sealed class EncounterRecorder : IDisposable
             return;
         _log = null;
         _poller = null;
-        if (!_config.EnableLoggingwayIntegration)
-            return;
-
-        var upload = log.Build(outcome);
-        _ = Task.Run(() => UploadAsync(upload));
-    }
-
-    private async Task UploadAsync(EncounterUpload upload)
-    {
-        var outcome = upload.Info.Outcome;
-        try
-        {
-            var payload = MessagePackSerializer.Serialize(upload, EncounterUpload.SerializerOptions);
-            using var compressed = new MemoryStream();
-            await using (var brotli = new BrotliStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
-                await brotli.WriteAsync(payload).ConfigureAwait(false);
-            Service.Log.Debug($"Uploading {outcome}: {upload.Events.Length} events, {upload.Actors.Length} actors, {payload.Length} bytes ({compressed.Length} compressed)");
-
-            var reply = await _manager.SubmitEncounter(compressed.ToArray()).ConfigureAwait(false);
-            if (_config.SendChatNotificationsOnUpload)
-            {
-                Service.ChatGui.Print(outcome == EncounterOutcome.Clear
-                    ? $"[LoggingWay]Encounter uploaded for ranking at {UIHelpers.FormatUnixTime(reply.QueuedAt)}, Job ID:{reply.JobId}"
-                    : "[LoggingWay]Wipe uploaded, wipes are not ranked");
-            }
-            if (outcome == EncounterOutcome.Clear)
-                ClearUploaded?.Invoke(reply.JobId);
-        }
-        catch (Exception ex)
-        {
-            Service.Log.Error($"Error uploading encounter: {ex.Message}");
-            if (_config.SendChatNotificationsOnUpload)
-                Service.ChatGui.PrintError($"[LoggingWay]Encounter upload failed: {ex.Message}");
-        }
+        if (_config.EnableLoggingwayIntegration)
+            _queue.Enqueue(log.Build(outcome));
     }
 }

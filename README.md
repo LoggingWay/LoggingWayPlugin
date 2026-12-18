@@ -2,7 +2,6 @@
 At long last it's here [video](https://youtu.be/pIMKLOHAcbk), please read the entire readme before downloading or using the plugin
 
 # Contributors or would be contributors
-I'm forced to put this project on the back burner for a bit, there are a couple of key critical changes I will make, namely getting rid of the gRPC service entirely and the "PlayerJoin" jank I wrote after rewritting the parsing code for the 50th time.
 If you wish to contribute, please join the discord or dm directly before doing so, please do not submit fully AI written PR without even reviewing the code.
 # LoggingWay
 

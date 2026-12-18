@@ -16,10 +16,8 @@ public class ConfigWindow : Window, IDisposable
     private readonly LogManager logManager;
     private readonly OverlayBridge? overlayBridge;
     private readonly Action toggleDebug;
+    private readonly Action toggleLocalEncounters;
 
-    // We give this window a constant ID using ###.
-    // This allows for labels to be dynamic, like "{FPS Counter}fps###XYZ counter window",
-    // and the window ID will always be "###XYZ counter window" for ImGui
     public ConfigWindow(Plugin plugin) : base("Configuration Window###LogggingWayPluginConfig1234")
     {
         Flags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
@@ -29,13 +27,13 @@ public class ConfigWindow : Window, IDisposable
         logManager = plugin.logManager;
         overlayBridge = plugin.overlayBridge;
         toggleDebug = plugin.ToggleDebugUi;
+        toggleLocalEncounters = plugin.ToggleLocalEncountersUi;
     }
 
     public void Dispose() { }
 
     public override void PreDraw()
     {
-        // Flags must be added or removed before Draw() is being called, or they won't apply
         if (configuration.IsConfigWindowMovable)
         {
             Flags &= ~ImGuiWindowFlags.NoMove;
@@ -78,10 +76,32 @@ public class ConfigWindow : Window, IDisposable
             configuration.Save();
         }
         var enableNotifyChatOnUpload = configuration.SendChatNotificationsOnUpload;
-        if (ImGui.Checkbox("Send a chat message on successfull upload", ref enableNotifyChatOnUpload)) {
-            configuration.EnableLoggingwayIntegration = enableNotifyChatOnUpload;
+        if (ImGui.Checkbox("Send a chat message on successful upload", ref enableNotifyChatOnUpload))
+        {
+            configuration.SendChatNotificationsOnUpload = enableNotifyChatOnUpload;
             configuration.Save();
         }
+        var autoOpenResult = configuration.AutoOpenResultWindow;
+        if (ImGui.Checkbox("Open the result window after uploading a clear", ref autoOpenResult))
+        {
+            configuration.AutoOpenResultWindow = autoOpenResult;
+            configuration.Save();
+        }
+
+        ImGui.Spacing();
+        ImGui.Text("Saved Encounters");
+        ImGui.Separator();
+        ImGui.TextWrapped("Every pull is saved before it is uploaded, failed uploads are retried automatically and can be retried by hand from the saved encounters window.");
+        var keepDays = configuration.KeepUploadedEncountersDays;
+        ImGui.SetNextItemWidth(120);
+        if (ImGui.InputInt("Keep uploaded encounters (days)", ref keepDays) && keepDays >= 0)
+        {
+            configuration.KeepUploadedEncountersDays = keepDays;
+            configuration.Save();
+        }
+        ImGui.TextDisabled("0 keeps them forever. Applied on the next startup, pending and failed ones are always kept");
+        if (ImGui.Button("Open saved encounters"))
+            toggleLocalEncounters();
 
         ImGui.Spacing();
         ImGui.Text("Local Logs");
@@ -175,6 +195,16 @@ public class ConfigWindow : Window, IDisposable
             }
         }
         ImGui.TextDisabled("Also changed from the button in the meter's header. The overlay server always sends the party view");
+
+        ImGui.Spacing();
+        ImGui.Text("Windows");
+        ImGui.Separator();
+        var movable = configuration.IsConfigWindowMovable;
+        if (ImGui.Checkbox("Allow moving this settings window", ref movable))
+        {
+            configuration.IsConfigWindowMovable = movable;
+            configuration.Save();
+        }
         ImGui.EndTabItem();
     }
 

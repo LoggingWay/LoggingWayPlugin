@@ -1,7 +1,9 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
+using LoggingWay.Contracts;
 using LoggingWayPlugin.Api;
+using LoggingWayPlugin.Recording;
 using LoggingWayPlugin.RPC;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
@@ -18,6 +20,7 @@ public class MainWindow : Window, IDisposable
     private readonly Plugin plugin;
     private readonly Configuration configuration;
     private readonly LoggingwayManager loggingwayManager;
+    private readonly UploadQueue uploadQueue;
     private readonly MainView mainView;
     private readonly ExcelSheet<ContentFinderCondition> contents = Service.DataManager.GetExcelSheet<ContentFinderCondition>();
     private readonly List<ClassJob> combatJobs;
@@ -41,6 +44,7 @@ public class MainWindow : Window, IDisposable
         this.configuration = plugin.Configuration;
         this.plugin = plugin;
         this.loggingwayManager = plugin.loggingwayManager;
+        this.uploadQueue = plugin.uploadQueue;
         mainView = new MainView(plugin.loggingwayManager, plugin.Configuration);
         // Categories 30 and 31 are Disciples of War and Magic
         combatJobs = Service.DataManager.GetExcelSheet<ClassJob>()
@@ -103,8 +107,9 @@ public class MainWindow : Window, IDisposable
             ImGui.TextUnformatted("Logged in");
         else
             ImGui.TextDisabled("Not logged in");
+        DrawUploadQueueHint();
 
-        string[] buttons = loggedIn ? ["Logout", "Meter", "Settings"] : ["Meter", "Settings"];
+        string[] buttons = loggedIn ? ["Logout", "Saved", "Meter", "Settings"] : ["Saved", "Meter", "Settings"];
         var style = ImGui.GetStyle();
         var rightW = buttons.Sum(b => ImGui.CalcTextSize(b).X + style.FramePadding.X * 2) + style.ItemSpacing.X * (buttons.Length - 1);
         ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - rightW);
@@ -114,11 +119,34 @@ public class MainWindow : Window, IDisposable
                 _ = loggingwayManager.Logout();
             ImGui.SameLine();
         }
+        if (ImGui.Button("Saved"))
+            plugin.ToggleLocalEncountersUi();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Encounters saved on this computer and their upload status");
+        ImGui.SameLine();
         if (ImGui.Button("Meter"))
             plugin.ToggleMeterUi();
         ImGui.SameLine();
         if (ImGui.Button("Settings"))
             plugin.ToggleConfigUi();
+    }
+
+    private void DrawUploadQueueHint()
+    {
+        var entries = uploadQueue.Entries;
+        var failed = entries.Count(e => e.Status == StoredEncounterStatus.Failed);
+        var pending = entries.Count(e => e.Status == StoredEncounterStatus.Pending);
+        if (failed == 0 && pending == 0)
+            return;
+        ImGui.SameLine();
+        if (failed > 0)
+            ImGui.TextColored(UIHelpers.ColRed, $"{failed} upload(s) failed");
+        else
+            ImGui.TextColored(UIHelpers.ColYellow, $"{pending} upload(s) pending");
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Click to open the saved encounters");
+        if (ImGui.IsItemClicked())
+            plugin.ToggleLocalEncountersUi();
     }
 
     private void DrawSignIn()
@@ -208,10 +236,11 @@ public class MainWindow : Window, IDisposable
             return;
         }
 
-        using var table = ImRaii.Table("##enctable", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit, ImGui.GetContentRegionAvail());
+        using var table = ImRaii.Table("##enctable", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit, ImGui.GetContentRegionAvail());
         if (!table)
             return;
         ImGui.TableSetupColumn("Duty", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Result");
         ImGui.TableSetupColumn("Uploaded");
         foreach (var enc in data)
         {
@@ -219,6 +248,11 @@ public class MainWindow : Window, IDisposable
             ImGui.TableNextColumn();
             if (ImGui.Selectable($"{UIHelpers.CfcIdToCfcName(enc.CfcId)}##{enc.EncounterId}", enc.EncounterId == _selectedEncounterId, ImGuiSelectableFlags.SpanAllColumns))
                 _selectedEncounterId = enc.EncounterId;
+            ImGui.TableNextColumn();
+            if (enc.Outcome == EncounterOutcome.Clear)
+                ImGui.TextColored(UIHelpers.ColGreen, "Clear");
+            else
+                ImGui.TextDisabled("Wipe");
             ImGui.TableNextColumn();
             ImGui.TextDisabled(UIHelpers.FormatUnixTime(enc.UploadedAt));
         }

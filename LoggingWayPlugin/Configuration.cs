@@ -12,7 +12,6 @@ namespace LoggingWayPlugin;
 public class Configuration : IPluginConfiguration
 {
     public int Version { get; set; } = 0;
-    public string GameVersion { get; set; } = "";
 
 
     // Plugin settings
@@ -37,6 +36,9 @@ public class Configuration : IPluginConfiguration
 
     public string ApiBaseUrl { get; set; } = "https://loggingway.nl/api/v1/";
     public bool AutoOpenResultWindow { get; set; } = true;
+    // Saved encounters that made it to the server are pruned on startup after this many days, 0 keeps them forever.
+    // Pending and failed ones are never pruned
+    public int KeepUploadedEncountersDays { get; set; } = 30;
 
     // Not user facing stuff
     public string RefreshToken { get; set; } = string.Empty;
@@ -48,9 +50,7 @@ public class Configuration : IPluginConfiguration
     //Debug values
     public bool IsConfigWindowMovable { get; set; } = true;
 
-    
-    // add one per T you actually use
-    // The below exists just to make saving less cumbersome
+
     public void Save()
     {
         Plugin.PluginInterface.SavePluginConfig(this);
