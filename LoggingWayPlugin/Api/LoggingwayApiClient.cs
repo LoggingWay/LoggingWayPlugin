@@ -122,6 +122,9 @@ public sealed class LoggingwayApiClient : IDisposable
     public Task<GetMyEncountersReply> GetMyEncountersAsync(uint cfcId, CancellationToken ct) =>
         GetJsonAsync<GetMyEncountersReply>(cfcId == 0 ? "me/encounters" : $"me/encounters?cfc_id={cfcId}", ct);
 
+    public Task<GetMyRankingsReply> GetMyRankingsAsync(CancellationToken ct) =>
+        GetJsonAsync<GetMyRankingsReply>("me/rankings", ct);
+
     public Task<GetEncountersStatsReply> GetEncounterStatsAsync(long encounterId, CancellationToken ct) =>
         GetJsonAsync<GetEncountersStatsReply>($"encounters/{encounterId}/stats", ct);
 
@@ -285,8 +288,15 @@ public sealed class LoggingwayApiClient : IDisposable
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
         }
-        throw new ApiException(response.StatusCode, message);
+        throw new ApiException(response.StatusCode, message, retryAfter: ReadRetryAfter(response));
     }
+
+    private static TimeSpan? ReadRetryAfter(HttpResponseMessage response) => response.Headers.RetryAfter switch
+    {
+        { Delta: { } delta } => delta,
+        { Date: { } date } => date - DateTimeOffset.UtcNow,
+        _ => null,
+    };
 
     private static Uri ParseBaseUri(string baseUrl) => new(NormalizeBaseUrl(baseUrl), UriKind.Absolute);
 

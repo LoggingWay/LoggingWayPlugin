@@ -211,6 +211,9 @@ public sealed class LoggingwayManager : IDisposable
     public Task<GetEncountersStatsReply> GetEncounterStats(long encounterId) =>
         Run(ct => _client.GetEncounterStatsAsync(encounterId, ct));
 
+    public Task<GetMyRankingsReply> GetMyRankings() =>
+        Run(ct => _client.GetMyRankingsAsync(ct));
+
     public Task<GetMyEncountersReply> GetMyEncounters(uint cfcId) =>
         Run(ct => _client.GetMyEncountersAsync(cfcId, ct));
 

@@ -128,7 +128,8 @@ public sealed class UploadQueue : IDisposable
         }
     });
 
-    // Uploaded entries are not retried, the server does not deduplicate them
+    // Uploaded entries are not retried, the server would only answer with the job of the first upload.
+    // An upload whose reply was lost is safe to resend for the same reason: the server deduplicates identical payloads
     public void Retry(string id) => RetryWhere(e => e.Id == id);
 
     public void RetryAllFailed() => RetryWhere(e => e.Status == StoredEncounterStatus.Failed);
@@ -291,19 +292,27 @@ public sealed class UploadQueue : IDisposable
         // Unauthorized backs off too: a 401 that survived a token refresh would otherwise retry in a tight loop
         catch (ApiException ex) when (ex.IsTransient || ex.IsUnauthorized)
         {
-            var backoff = TimeSpan.FromTicks(Math.Min(MinBackoff.Ticks << Math.Min(attempts - 1, 10), MaxBackoff.Ticks));
+            var backoff = ex.RetryAfter is { } retryAfter && retryAfter > TimeSpan.Zero
+                ? TimeSpan.FromTicks(Math.Min(retryAfter.Ticks, MaxBackoff.Ticks))
+                : TimeSpan.FromTicks(Math.Min(MinBackoff.Ticks << Math.Min(attempts - 1, 10), MaxBackoff.Ticks));
             Store(entry with { Attempts = attempts, LastError = ex.Message, NextAttemptAt = DateTime.UtcNow + backoff });
             Service.Log.Warning($"Upload of {entry.Id} failed, retrying in {backoff.TotalSeconds:N0}s: {ex.Message}");
-            if (attempts == 1)
+            // Being rate limited is expected while flushing a backlog, it only delays the upload
+            if (attempts == 1 && !ex.IsRateLimited)
                 PrintError($"Encounter upload failed, it will be retried automatically: {ex.Message}");
         }
         catch (Exception ex)
         {
             Store(entry with { Status = StoredEncounterStatus.Failed, Attempts = attempts, LastError = ex.Message, NextAttemptAt = null });
             Service.Log.Error($"Upload of {entry.Id} was rejected: {ex.Message}");
-            PrintError(ex is ApiException { StatusCode: HttpStatusCode.UnprocessableEntity }
-                ? $"Encounter upload rejected: {ex.Message}. Retry it from /loggingway encounters once that is fixed"
-                : $"Encounter upload rejected: {ex.Message}");
+            PrintError(ex switch
+            {
+                ApiException { StatusCode: HttpStatusCode.UnprocessableEntity } =>
+                    $"Encounter upload rejected: {ex.Message}. Retry it from /loggingway encounters once that is fixed",
+                ApiException { StatusCode: HttpStatusCode.RequestEntityTooLarge } =>
+                    $"Encounter upload rejected: {ex.Message}. It is kept in /loggingway encounters but cannot be uploaded",
+                _ => $"Encounter upload rejected: {ex.Message}",
+            });
         }
         finally
         {

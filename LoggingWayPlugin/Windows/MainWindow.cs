@@ -301,8 +301,6 @@ public class MainWindow : Window, IDisposable
     private void DrawRankingsActions()
     {
         StatusInline(mainView.Rankings);
-        if (mainView.Rankings.IsSuccess)
-            ImGui.TextDisabled("(recent uploads)");
     }
 
     private void DrawRankings()
@@ -331,7 +329,7 @@ public class MainWindow : Window, IDisposable
             ImGui.TableNextColumn();
             ImGui.TextColored(ParseColor(ranking.Percentile), ranking.Percentile.ToString());
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip($"pScore {ranking.Pscore:F1}, #{ranking.Rank} / {ranking.TotalRanked}");
+                ImGui.SetTooltip($"{ranking.CharacterName}\npScore {ranking.Pscore:F1}\n#{ranking.Rank} / {ranking.TotalRanked} {JobAbbreviation(ranking.JobId)}, #{ranking.GlobalRank} / {ranking.GlobalTotalRank} overall");
         }
     }
 

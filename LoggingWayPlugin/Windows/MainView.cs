@@ -3,12 +3,12 @@ using LoggingWayPlugin.Api;
 using LoggingWayPlugin.RPC;
 using System;
 using System.Collections.Generic;
-using System.Net;
 using System.Text;
 
 namespace LoggingWayPlugin.Windows
 {
-    internal sealed record DutyRanking(uint CfcId, uint JobId, float Pscore, long Rank, long TotalRanked)
+    // Rank is among the same job, global rank among every job on the duty
+    internal sealed record DutyRanking(uint CfcId, uint JobId, string CharacterName, float Pscore, long Rank, long TotalRanked, long GlobalRank, long GlobalTotalRank)
     {
         // Rank 1 is 100, last place out of many tends to 0
         public int Percentile => TotalRanked > 0 ? (int)Math.Floor(100.0 * (TotalRanked - Rank + 1) / TotalRanked) : 0;
@@ -92,34 +92,19 @@ namespace LoggingWayPlugin.Windows
 
         public DateTime? RankingsSource { get; private set; }
 
-        // There is no per duty rankings endpoint, so each recent encounter's stats are fetched and the best pscore per duty kept.
-        // The stats rank is against everyone else's best, which makes it the character's rank when it is their best parse.
+        // Refetched whenever the encounter list is, a new upload can change a best parse
         public void EnsureRankings()
         {
             if (Rankings.IsLoading || Encounters.Status != OperationStatus.Success || Encounters.LastUpdated == RankingsSource)
                 return;
             RankingsSource = Encounters.LastUpdated;
-            var encounters = Encounters.Data ?? [];
             _ = RunOperation(Rankings, async () =>
             {
-                var best = new Dictionary<uint, DutyRanking>();
-                foreach (var encounter in encounters)
-                {
-                    EncounterPlayerBreakdown stats;
-                    try
-                    {
-                        stats = (await loggingwayManager.GetEncounterStats(encounter.EncounterId)).PlayerStats;
-                    }
-                    catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
-                    {
-                        continue;
-                    }
-                    if (stats == null || stats.Rank == 0)
-                        continue;
-                    if (!best.TryGetValue(encounter.CfcId, out var current) || stats.Pscore > current.Pscore)
-                        best[encounter.CfcId] = new DutyRanking(encounter.CfcId, stats.JobId, stats.Pscore, stats.Rank, stats.TotalRanked);
-                }
-                return (IReadOnlyList<DutyRanking>)best.Values.OrderByDescending(r => r.Percentile).ToList();
+                var reply = await loggingwayManager.GetMyRankings();
+                return (IReadOnlyList<DutyRanking>)reply.Rankings
+                    .Select(r => new DutyRanking(r.CfcId, r.JobId, r.Character?.Name ?? string.Empty, r.Pscore, r.Rank, r.TotalRanked, r.GlobalRank, r.GlobalTotalRank))
+                    .OrderByDescending(r => r.Percentile)
+                    .ToList();
             });
         }
 
