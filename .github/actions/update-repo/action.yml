@@ -1,0 +1,74 @@
+name: 'Update repo.json'
+description: 'Point repo.json on the default branch at the newly released zip.'
+inputs:
+  token:
+    description: 'The GitHub token.'
+    required: true
+  version:
+    description: 'The released tag.'
+    required: true
+  configuration:
+    description: 'The configuration that was built, used to read the built manifest.'
+    required: false
+    default: 'Release'
+  testing:
+    description: 'Whether this is a testing release.'
+    required: false
+    default: 'false'
+  branch:
+    description: 'The branch holding repo.json.'
+    required: false
+    default: main
+
+runs:
+  using: "composite"
+  steps:
+    - name: Checkout repo.json branch
+      uses: actions/checkout@v6
+      with:
+        ref: ${{ inputs.branch }}
+        path: repo-branch
+        token: ${{ inputs.token }}
+
+    - name: Write out new repo.json
+      shell: pwsh
+      run: |
+        $tag = '${{ inputs.version }}'
+        $verText = $tag -replace '^testing_'
+        $ver = [version]$verText
+        $testing = [System.Convert]::ToBoolean('${{ inputs.testing }}')
+        $url = "https://github.com/${{ github.repository }}/releases/download/$tag/LoggingWayPlugin.zip"
+        $manifest = Get-Content -Raw 'LoggingWayPlugin/bin/x64/${{ inputs.configuration }}/LoggingWayPlugin.json' | ConvertFrom-Json
+
+        $path = './repo-branch/repo.json'
+        $json = Get-Content -Raw $path | ConvertFrom-Json
+        $entry = $json[0]
+        $entry.LastUpdate = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+
+        # A stable release newer than the current testing build also becomes the testing build
+        if ($testing -or $ver -gt [version]$entry.TestingAssemblyVersion) {
+          $entry.TestingAssemblyVersion = $verText
+          $entry.TestingDalamudApiLevel = $manifest.DalamudApiLevel
+          $entry.DownloadLinkTesting = $url
+        }
+        if (-not $testing) {
+          $entry.AssemblyVersion = $verText
+          $entry.DalamudApiLevel = $manifest.DalamudApiLevel
+          $entry.DownloadLinkInstall = $url
+          $entry.DownloadLinkUpdate = $url
+        }
+
+        $json | ConvertTo-Json -AsArray -Depth 5 | Set-Content -Path $path
+
+    - name: Commit new repo.json
+      shell: pwsh
+      working-directory: repo-branch
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        if (-not (git status --porcelain repo.json)) { exit 0 }
+        git config user.name "Actions User"
+        git config user.email "actions@github.com"
+        git add repo.json
+        git commit -m "[CI] Updating repo.json for ${{ inputs.version }}"
+        git pull --rebase origin ${{ inputs.branch }}
+        git push origin HEAD:${{ inputs.branch }}

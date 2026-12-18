@@ -16,7 +16,11 @@ LoggingWay Dalamud plugin for FFXIV. It hooks game packet handlers to parse comb
 ## Build
 - `git submodule update --init --recursive` (Proto is required to build)
 - `dotnet build -c Release` (needs Dalamud dev hooks installed locally)
-- CI: `.github/workflows/` builds on push. Tags trigger a release and update `repo.json`.
+- CI follows Penumbra: thin workflows in `.github/workflows/` call composite actions in `.github/actions/`
+  - `build.yml`: every push and PR, Release build against stable Dalamud, zip uploaded as an artifact
+  - `release.yml`: a tag like `0.0.0.8` (must parse as `a.b.c.d`) makes a Release build against stable Dalamud, a GitHub release, and updates the stable entries in `repo.json` on `main`. If it is newer than the testing build, it also becomes the testing build
+  - `test_release.yml`: a tag like `testing_0.0.0.8` makes a Debug build against `stg` Dalamud, a prerelease, and updates only the testing entries in `repo.json`
+  - The zip is the build output minus DalamudPackager's own `LoggingWayPlugin/` folder. Download links in `repo.json` are rebuilt from the tag, and API levels come from the built manifest
 
 ## Layout (`LoggingWayPlugin/`)
 - `Plugin.cs`: entry point. Wires together the hooks, parsers, RPC manager, windows, and commands (`/loggingway`, `/loggingwaymeter`)
@@ -29,7 +33,7 @@ LoggingWay Dalamud plugin for FFXIV. It hooks game packet handlers to parse comb
 - `Overlay/`: `OverlayServer` (an OverlayPlugin-compatible WebSocket) and `OverlayBridge`, which publishes the meter's party view as ACT `CombatData`
 - `Recording/`: what gets uploaded, built from the contracts rather than the proto events
   - `EncounterRecorder`: one encounter per pull (duty start/recommence to wipe/clear, dropped on territory change). Records actions, hits and ticks from the hooks, and hands clears and wipes (wipes are not ranked) to the `UploadQueue`
-  - `UploadQueue`: saves every pull to `<config dir>/encounters/` (`<id>.lwenc` is the brotli compressed MessagePack body as sent, `<id>.json` its status) before uploading it, so nothing is lost to a server outage or a game restart. One background worker uploads pending entries oldest first: transient errors (network, 5xx, 401) back off from 30 s up to 15 min, other rejections are marked failed and only retried from the UI. Uploaded entries are never re-sent (the server does not deduplicate) and are pruned on startup after `KeepUploadedEncountersDays`
+  - `UploadQueue`: saves every pull to `<config dir>/encounters/` (`<id>.lwenc` is the brotli compressed MessagePack body as sent, `<id>.json` its status) before uploading it, so nothing is lost to a server outage or a game restart. One background worker uploads pending entries oldest first: transient errors (network, 5xx, 401, 429) back off from 30 s up to 15 min, or for as long as the server's `Retry-After` says, other rejections (including 413 over the 32 MB limit) are marked failed and only retried from the UI. The server deduplicates identical payloads per user, so resending an upload whose reply was lost returns the first job. Uploaded entries are never re-sent and are pruned on startup after `KeepUploadedEncountersDays`
   - `EncounterLog`: monotonic clock, events and the actor table. Only the local player's side is kept: their and their pets' actions, what hits them, and enemies for the fight timeline. Other players only appear as job and level
   - `StatePoller`: per-frame diffs for what has no hook: statuses, casts, HP/MP/shield, targetability, the local player's stats and gauge (gauge only on non-timer changes)
   - `GaugeMapper`: Dalamud job gauges to contract gauges
