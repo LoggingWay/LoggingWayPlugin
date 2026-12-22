@@ -21,6 +21,8 @@
       <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.264">
           <PrivateAssets>all</PrivateAssets>
       </PackageReference>
+      <!-- Stay on 3.x: 4.x needs a Six Labors license key to build -->
+      <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
       <PackageReference Include="Unscrambler.XIV" Version="7.58.1" />
   </ItemGroup>
     <ItemGroup>
@@ -43,6 +45,16 @@
     </ItemGroup>
 
 
+
+    <ItemGroup>
+      <!-- Unpatched in 3.x, and only in ICC, histogram equalization and TIFF code. We only encode WebP from our own pixels -->
+      <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-gwg2-r3hj-4w44" />
+      <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j3p4-wp97-rph4" />
+      <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j9gm-c75j-xc9q" />
+      <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-jjfr-hcj7-qf5w" />
+      <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-v76p-62qx-wwq2" />
+      <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-wmxv-xphr-5c9g" />
+    </ItemGroup>
 
     <ItemGroup>
       <!-- Encounter upload (MessagePack) and API response DTOs, shared with the server -->

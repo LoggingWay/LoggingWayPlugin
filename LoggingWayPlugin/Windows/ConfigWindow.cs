@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using LoggingWayPlugin.Api;
@@ -17,6 +18,7 @@ public class ConfigWindow : Window, IDisposable
     private readonly OverlayBridge? overlayBridge;
     private readonly Action toggleDebug;
     private readonly Action toggleLocalEncounters;
+    private readonly Action openOnboarding;
 
     public ConfigWindow(Plugin plugin) : base("Configuration Window###LogggingWayPluginConfig1234")
     {
@@ -28,6 +30,7 @@ public class ConfigWindow : Window, IDisposable
         overlayBridge = plugin.overlayBridge;
         toggleDebug = plugin.ToggleDebugUi;
         toggleLocalEncounters = plugin.ToggleLocalEncountersUi;
+        openOnboarding = plugin.OpenOnboardingUi;
     }
 
     public void Dispose() { }
@@ -71,12 +74,12 @@ public class ConfigWindow : Window, IDisposable
             configuration.Save();
         }
         var enableChatReminderOnZone = configuration.SendReminderOnZoningIntoDuty;
-        if (ImGui.Checkbox("Send a chat reminder if loggingway is recording on duty zone in?",ref enableChatReminderOnZone)){
+        if (ImGui.Checkbox("Notify me whether pulls will be uploaded when a duty pops",ref enableChatReminderOnZone)){
             configuration.SendReminderOnZoningIntoDuty = enableChatReminderOnZone;
             configuration.Save();
         }
         var enableNotifyChatOnUpload = configuration.SendChatNotificationsOnUpload;
-        if (ImGui.Checkbox("Send a chat message on successful upload", ref enableNotifyChatOnUpload))
+        if (ImGui.Checkbox("Notify me when an upload is done or a clear is ranked", ref enableNotifyChatOnUpload))
         {
             configuration.SendChatNotificationsOnUpload = enableNotifyChatOnUpload;
             configuration.Save();
@@ -205,6 +208,8 @@ public class ConfigWindow : Window, IDisposable
             configuration.IsConfigWindowMovable = movable;
             configuration.Save();
         }
+        if (ImGui.Button("Show the welcome window"))
+            openOnboarding();
         ImGui.EndTabItem();
     }
 
@@ -221,7 +226,7 @@ public class ConfigWindow : Window, IDisposable
         if (ImGui.Button("Clear saved session"))
         {
             _ = loggingwayManager.Logout();
-            Service.ChatGui.Print("[Loggingway]Session cleared");
+            Notifier.Show("Session cleared");
         }
         var apiBaseUrl = configuration.ApiBaseUrl;
         if (ImGui.InputText("API Endpoint", ref apiBaseUrl, 200, ImGuiInputTextFlags.EnterReturnsTrue))
@@ -233,7 +238,7 @@ public class ConfigWindow : Window, IDisposable
             }
             else
             {
-                Service.ChatGui.PrintError("[Loggingway]Invalid API endpoint");
+                Notifier.Show("Invalid API endpoint", NotificationType.Error);
             }
         }
         ImGui.SameLine();

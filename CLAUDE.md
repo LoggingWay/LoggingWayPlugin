@@ -7,7 +7,7 @@ LoggingWay Dalamud plugin for FFXIV. It hooks game packet handlers to parse comb
 - C# on `Dalamud.NET.Sdk` (see `LoggingWayPlugin/LoggingWayPlugin.csproj`), with nullable and unsafe code enabled and LangVersion preview
 - FFXIVClientStructs, Lumina, and Reloaded.Hooks come from Dalamud
 - The `Proto/` git submodule is shared with the server:
-  - `Proto/LoggingWay.Contracts`: the encounter upload (MessagePack, integer keys and union tags, never renumber them) and the JSON API response DTOs
+  - `Proto/LoggingWay.Contracts`: the adventure plate upload, the encounter upload (MessagePack, integer keys and union tags, never renumber them) and the JSON API response DTOs
   - `Proto/combat_events.proto`: no longer compiled by the plugin or the server, it can be dropped from the submodule
 - CsWin32 for Win32 interop (`NativeMethods.txt`)
 - MessagePack 3.x for local raw logs and the encounter upload. Stay on 3.x: 4.x is a different API, and the server must use the same version
@@ -25,6 +25,7 @@ LoggingWay Dalamud plugin for FFXIV. It hooks game packet handlers to parse comb
 ## Layout (`LoggingWayPlugin/`)
 - `Plugin.cs`: entry point. Wires together the hooks, parsers, RPC manager, windows, and commands (`/loggingway`, `/loggingwaymeter`)
 - `Service.cs`: static Dalamud service locator
+- `Notifier.cs`: Dalamud toasts for every status message, callable from any thread. Chat is only used to answer chat commands
 - `Configuration.cs`: plugin config (API endpoint, session, overlay server, meter scope)
 - `Providers/PacketHandlersHooks`: hooks ActionEffect and ActorControl and forwards them to `EncounterRecorder` and `LiveMeter`
 - `Meter/`: the live meter, local only
@@ -55,14 +56,20 @@ LoggingWay Dalamud plugin for FFXIV. It hooks game packet handlers to parse comb
   - Actors
   - Session: capture counters, key state, and session controls
   You can also use `/loggingway log start|stop|split|dump|snapshot|marker <text>`. Dumps include the same narrative lines
+- `Profile/`: adventure plate sharing
+  - `PlateSharer`: when the player presses Read Plate in `PlateWindow` (`/loggingway plate`) with their own plate open in game, waits for the portrait to settle and keeps a local copy. It never opens or requests a plate itself, and uploads only from the Upload button
+  - `PlateReader`: reads `AgentCharaCard.Storage` into an `AdventurePlateUpload` (row ids only, the server rebuilds the plate)
+  - `PortraitCapture`: samples the rendered portrait for 3 s (weapon VFX animate on the paused pose) and encodes it with ImageSharp as WebP: one frame if it never changes, otherwise an animation looped where a frame best matches the first
 - `RPC/`: holds only `OperationState` and `UploadJobState`, which are UI state. Their namespace stays `RPC` because the saved config embeds `$type` names
 - `Game/`, `Events/`: game enums, structs, and constants for packet decoding
-- `Windows/`: ImGui UI. Main, Config, Meter, Debug, LocalEncounters (saved pulls with retry/delete, `/loggingway encounters`), and Result/Upload views. `MeterWindow` mirrors the overlay's default layout. The header button picks the `MeterScope`, and row tooltips hold the details
+- `Windows/`: ImGui UI. Main, Config, Meter, Debug, LocalEncounters (saved pulls with retry/delete, `/loggingway encounters`), Plate (adventure plate preview and upload), Onboarding (opened once on a fresh install, `/loggingway welcome`), and Result/Upload views (a clear's ranking and breakdown, or a toast when the window is closed). `MeterWindow` mirrors the overlay's default layout. The header button picks the `MeterScope`, and row tooltips hold the details
 
 ## Data flow
 Zone frames → `PacketCapture` → `LogManager`/`LogWriter` → `<config dir>/logs/*.lwlog` (local only, not uploaded yet)
 
 Game packets → `PacketHandlersHooks` → `LiveMeter` → `MeterSnapshot` → `MeterWindow` and `OverlayBridge` (WebSocket)
+
+Own adventure plate open in game + "Read Plate" → `PlateSharer` (local copy) → "Upload" in `PlateWindow` → `PUT me/plate` (multipart: `AdventurePlateUpload` MessagePack + WebP portrait)
 
 Game packets → `PacketHandlersHooks` + per-frame `StatePoller` → `EncounterRecorder` → `UploadQueue` (disk) → `POST encounters` (`EncounterUpload`, MessagePack + brotli) → `GET jobs/{id}` polling (clears only) → `ResultWindow`
 

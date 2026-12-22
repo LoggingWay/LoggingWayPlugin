@@ -7,6 +7,7 @@ using LoggingWayPlugin.Logging;
 using LoggingWayPlugin.Logging.Decoding;
 using LoggingWayPlugin.Meter;
 using LoggingWayPlugin.Overlay;
+using LoggingWayPlugin.Profile;
 using LoggingWayPlugin.Providers;
 using LoggingWayPlugin.Recording;
 using LoggingWayPlugin.Windows;
@@ -29,6 +30,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly MeterWindow MeterWindow = null!;
     private readonly DebugWindow DebugWindow = null!;
     private readonly LocalEncountersWindow LocalEncountersWindow = null!;
+    private readonly PlateWindow PlateWindow = null!;
+    private readonly OnboardingWindow OnboardingWindow = null!;
 
     public readonly PacketHandlersHooks packetHandlersHooks = null!;
     public readonly LiveMeter liveMeter = null!;
@@ -37,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
     public readonly LoggingwayManager loggingwayManager = null!;
     public readonly PacketCapture packetCapture = null!;
     public readonly LogManager logManager = null!;
+    public readonly PlateSharer plateSharer = null!;
     // Null when the overlay server could not be set up, everything else works without it
     public readonly OverlayBridge? overlayBridge;
 
@@ -50,9 +54,10 @@ public sealed class Plugin : IDalamudPlugin
             uploadQueue = new UploadQueue(Configuration, loggingwayManager);
             encounterRecorder = new EncounterRecorder(Configuration, uploadQueue);
             liveMeter = new LiveMeter();
-            packetHandlersHooks = new PacketHandlersHooks(Configuration, encounterRecorder, liveMeter);
+            packetHandlersHooks = new PacketHandlersHooks(encounterRecorder, liveMeter);
             packetCapture = new PacketCapture();
             logManager = new LogManager(Configuration, packetCapture);
+            plateSharer = new PlateSharer(loggingwayManager);
             try
             {
                 overlayBridge = new OverlayBridge(liveMeter, Configuration);
@@ -65,10 +70,12 @@ public sealed class Plugin : IDalamudPlugin
             MainWindow = new MainWindow(this);
             MeterWindow = new MeterWindow(liveMeter, Configuration);
             ConfigWindow = new ConfigWindow(this);
-            ResultWindow = new ResultWindow(loggingwayManager, Configuration);
+            ResultWindow = new ResultWindow(loggingwayManager, Configuration, uploadQueue, () => MainWindow.IsOpen = true, () => LocalEncountersWindow.IsOpen = true);
             DebugWindow = new DebugWindow(packetCapture, logManager,
                 new PacketDecoder(packetCapture.GameVersion, Configuration.OpcodeOverrides, Configuration.Save), Configuration);
             LocalEncountersWindow = new LocalEncountersWindow(uploadQueue, loggingwayManager, Configuration, ShowUploadResult);
+            PlateWindow = new PlateWindow(plateSharer, loggingwayManager);
+            OnboardingWindow = new OnboardingWindow(this) { IsOpen = !Configuration.OnboardingCompleted };
             uploadQueue.ClearUploaded += ResultWindow.view.BeginPolling;
 
             WindowSystem.AddWindow(ConfigWindow);
@@ -77,9 +84,11 @@ public sealed class Plugin : IDalamudPlugin
             WindowSystem.AddWindow(ResultWindow);
             WindowSystem.AddWindow(DebugWindow);
             WindowSystem.AddWindow(LocalEncountersWindow);
+            WindowSystem.AddWindow(PlateWindow);
+            WindowSystem.AddWindow(OnboardingWindow);
             Service.CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Display the main UI of LoggingWay. Saved encounters: /loggingway encounters. Debug: /loggingway debug | log start|stop|split|dump|snapshot|marker <text>"
+                HelpMessage = "Display the main UI of LoggingWay. Saved encounters: /loggingway encounters. Adventurer plate: /loggingway plate. Welcome: /loggingway welcome. Debug: /loggingway debug | log start|stop|split|dump|snapshot|marker <text>"
             });
             Service.CommandManager.AddHandler(MeterCommandName, new CommandInfo(OnMeterCommand)
             {
@@ -89,6 +98,7 @@ public sealed class Plugin : IDalamudPlugin
             PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
             PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
             PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
+            Service.ClientState.CfPop += OnCfPop;
         }
         catch (Exception ex)
         {
@@ -105,6 +115,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
+        Service.ClientState.CfPop -= OnCfPop;
         Service.CommandManager.RemoveHandler(CommandName);
         Service.CommandManager.RemoveHandler(MeterCommandName);
 
@@ -118,7 +129,9 @@ public sealed class Plugin : IDalamudPlugin
         encounterRecorder?.Dispose();
         uploadQueue?.Dispose();
         ResultWindow?.Dispose();
+        OnboardingWindow?.Dispose();
         DebugWindow?.Dispose();
+        plateSharer?.Dispose();
         loggingwayManager?.Dispose();
         logManager?.Dispose();
         packetCapture?.Dispose();
@@ -135,6 +148,12 @@ public sealed class Plugin : IDalamudPlugin
             case "encounters":
             case "uploads":
                 LocalEncountersWindow.Toggle();
+                break;
+            case "plate":
+                PlateWindow.Toggle();
+                break;
+            case "welcome":
+                OpenOnboardingUi();
                 break;
             case "packets":
             case "debug":
@@ -204,6 +223,19 @@ public sealed class Plugin : IDalamudPlugin
     }
     private void OnMeterCommand(string command, string args) => MeterWindow.Toggle();
 
+    private void OnCfPop(Lumina.Excel.Sheets.ContentFinderCondition condition)
+    {
+        if (!Configuration.SendReminderOnZoningIntoDuty)
+            return;
+        var duty = condition.Name.ToString();
+        if (!Configuration.EnableLoggingwayIntegration)
+            Notifier.Show($"{duty}: LoggingWay uploads are turned off, this duty will not be ranked");
+        else if (loggingwayManager.LoginState != LoggingwayLoginState.LoggedIn)
+            Notifier.Show($"{duty}: you are not logged in to LoggingWay. Pulls are saved and uploaded once you log in", Dalamud.Interface.ImGuiNotification.NotificationType.Warning, ToggleMainUi);
+        else
+            Notifier.Show($"{duty}: your pulls will be uploaded to LoggingWay, clears are ranked");
+    }
+
     private void ShowUploadResult(string jobId)
     {
         ResultWindow.view.BeginPolling(jobId);
@@ -215,4 +247,6 @@ public sealed class Plugin : IDalamudPlugin
     public void ToggleDebugUi() => DebugWindow.Toggle();
     public void ToggleMeterUi() => MeterWindow.Toggle();
     public void ToggleLocalEncountersUi() => LocalEncountersWindow.Toggle();
+    public void TogglePlateUi() => PlateWindow.Toggle();
+    public void OpenOnboardingUi() => OnboardingWindow.IsOpen = true;
 }

@@ -10,8 +10,7 @@ namespace LoggingWayPlugin.Windows
     // Rank is among the same job, global rank among every job on the duty
     internal sealed record DutyRanking(uint CfcId, uint JobId, string CharacterName, float Pscore, long Rank, long TotalRanked, long GlobalRank, long GlobalTotalRank)
     {
-        // Rank 1 is 100, last place out of many tends to 0
-        public int Percentile => TotalRanked > 0 ? (int)Math.Floor(100.0 * (TotalRanked - Rank + 1) / TotalRanked) : 0;
+        public int Percentile => UIHelpers.Percentile(Rank, TotalRanked);
     }
 
     internal class MainView : IDisposable

@@ -31,6 +31,7 @@ public class Configuration : IPluginConfiguration
 
     // Loggingway related settings
     public bool EnableLoggingwayIntegration { get; set; } = true;
+    // Both are notifications now, the names are kept so saved settings still apply
     public bool SendReminderOnZoningIntoDuty { get; set; } = true;
     public bool SendChatNotificationsOnUpload { get; set; } = true;
 
@@ -41,6 +42,7 @@ public class Configuration : IPluginConfiguration
     public int KeepUploadedEncountersDays { get; set; } = 30;
 
     // Not user facing stuff
+    public bool OnboardingCompleted { get; set; } = false;
     public string RefreshToken { get; set; } = string.Empty;
     public DateTime RefreshTokenExpiresAt { get; set; } = DateTime.MinValue;
 

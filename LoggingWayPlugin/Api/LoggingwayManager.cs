@@ -89,7 +89,7 @@ public sealed class LoggingwayManager : IDisposable
             else
             {
                 _loginState = LoggingwayLoginState.NotLoggedIn;
-                Notify("Your session has expired, please log in again", NotificationType.Warning);
+                Notifier.Show("Your session has expired, please log in again", NotificationType.Warning);
             }
         }
         catch (OperationCanceledException)
@@ -100,13 +100,13 @@ public sealed class LoggingwayManager : IDisposable
             // Refresh token is still valid, requests will refresh lazily once the server is reachable again
             _loginState = LoggingwayLoginState.LoggedIn;
             Service.Log.Warning($"Could not reach LoggingWay on startup: {ex.Message}");
-            Notify("Unable to connect to LoggingWay server, uploads will resume once it is reachable", NotificationType.Warning);
+            Notifier.Show("Unable to connect to LoggingWay server, uploads will resume once it is reachable", NotificationType.Warning);
         }
         catch (Exception ex)
         {
             _loginState = LoggingwayLoginState.NotLoggedIn;
             Service.Log.Error($"Error while restoring session: {ex}");
-            Notify("Unknown error restoring your LoggingWay session, please log in again", NotificationType.Error);
+            Notifier.Show("Unknown error restoring your LoggingWay session, please log in again", NotificationType.Error);
         }
     }
 
@@ -172,14 +172,14 @@ public sealed class LoggingwayManager : IDisposable
         if (characters.Characters.Count == 0)
         {
             Service.Log.Warning("No characters found while checking XivAuth");
-            Notify("No Characters were found associated with your XivAuth account, do not forget to add characters via the associated characters tab", NotificationType.Warning);
+            Notifier.Show("No Characters were found associated with your XivAuth account, do not forget to add characters via the associated characters tab", NotificationType.Warning);
         }
     }
 
     private async Task CompleteEnrollAsync(string code, string verifier, string redirectUri, CancellationToken ct)
     {
         await _client.EnrollCharactersAsync(code, verifier, redirectUri, ct).ConfigureAwait(false);
-        Notify("Character enrollment success, press the refresh button to confirm changes", NotificationType.Success);
+        Notifier.Show("Character enrollment success, press the refresh button to confirm changes", NotificationType.Success);
     }
 
     private void FailFlow(AuthPurpose purpose, string message)
@@ -188,13 +188,13 @@ public sealed class LoggingwayManager : IDisposable
         if (purpose == AuthPurpose.Login && _loginState == LoggingwayLoginState.LoggingIn)
             _loginState = LoggingwayLoginState.LoggingError;
         else if (purpose == AuthPurpose.Enroll)
-            Notify($"Character enrollment failed: {message}", NotificationType.Error);
+            Notifier.Show($"Character enrollment failed: {message}", NotificationType.Error);
     }
 
     private void OnSessionExpired()
     {
         _loginState = LoggingwayLoginState.NotLoggedIn;
-        Notify("Your session has expired, please log in again", NotificationType.Warning);
+        Notifier.Show("Your session has expired, please log in again", NotificationType.Warning);
     }
 
 
@@ -202,11 +202,21 @@ public sealed class LoggingwayManager : IDisposable
     public Task<NewEncounterReply> SubmitEncounter(byte[] compressedUpload) =>
         Run(ct => _client.SubmitEncounterAsync(compressedUpload, ct));
 
+    // plate: a MessagePack AdventurePlateUpload, see PlateSharer
+    public Task UploadAdventurePlate(byte[] plate, byte[] portrait) =>
+        Run(async ct =>
+        {
+            await _client.UploadAdventurePlateAsync(plate, portrait, ct).ConfigureAwait(false);
+            return true;
+        });
+
     public Task<PollJobResultReply> PollJobResult(string jobId, CancellationToken ct = default) =>
         Run(linked => _client.PollJobResultAsync(jobId, linked), ct);
 
     public Task<GetMyCharactersReply> GetCharacters() =>
         Run(ct => _client.GetMyCharactersAsync(ct));
+
+    public void OpenEncounterPage(long encounterId) => Util.OpenLink(_client.BuildEncounterPageUri(encounterId).ToString());
 
     public Task<GetEncountersStatsReply> GetEncounterStats(long encounterId) =>
         Run(ct => _client.GetEncounterStatsAsync(encounterId, ct));
@@ -240,14 +250,6 @@ public sealed class LoggingwayManager : IDisposable
             }
         });
     }
-
-    private static void Notify(string content, NotificationType type) =>
-        _ = Service.Framework.RunOnFrameworkThread(() => Service.NotificationManager.AddNotification(new Notification
-        {
-            Title = "LoggingWay",
-            Content = content,
-            Type = type
-        }));
 }
 
 public enum LoggingwayLoginState

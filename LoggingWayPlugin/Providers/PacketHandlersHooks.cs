@@ -24,15 +24,13 @@ public class PacketHandlersHooks : IDisposable
     [Signature("E8 ?? ?? ?? ?? 0F B7 0B 83 E9 64", DetourName = nameof(ProcessPacketActorControlDetour))]
     private readonly Hook<ProcessPacketActorControlDelegate> processPacketActorControlHook = null!;
 
-    private readonly Configuration _config;
     private readonly EncounterRecorder _recorder;
     private readonly LiveMeter _meter;
 
-    public unsafe PacketHandlersHooks(Configuration config, EncounterRecorder recorder, LiveMeter meter)
+    public unsafe PacketHandlersHooks(EncounterRecorder recorder, LiveMeter meter)
     {
         Service.Log.Debug("Initializing PacketHandlersHooks");
         Service.GameInteropProvider.InitializeFromAttributes(this);
-        _config = config;
         _recorder = recorder;
         _meter = meter;
         processPacketActionEffectHook =
@@ -41,15 +39,6 @@ public class PacketHandlersHooks : IDisposable
         processPacketActionEffectHook.Enable();
         processPacketActorControlHook.Enable();
         Service.Log.Debug("Hooks enabled");
-        Service.ClientState.CfPop += OnCfPop;
-    }
-
-    private void OnCfPop(Lumina.Excel.Sheets.ContentFinderCondition condition)
-    {
-        if (_config.SendReminderOnZoningIntoDuty)
-        {
-            Service.ChatGui.Print($"[LoggingWay]Zoning in for {condition.Name}, LoggingWayIntegration is "+ (_config.EnableLoggingwayIntegration == true ? "On,successfull kill will be uploaded for ranking" : "Off"));
-        }
     }
 
     private unsafe void ProcessPacketActionEffectDetour(
@@ -72,7 +61,6 @@ public class PacketHandlersHooks : IDisposable
 
     public void Dispose()
     {
-        Service.ClientState.CfPop -= OnCfPop;
         processPacketActionEffectHook.Dispose();
         processPacketActorControlHook.Dispose();
     }

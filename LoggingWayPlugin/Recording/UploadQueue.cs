@@ -1,3 +1,4 @@
+using Dalamud.Interface.ImGuiNotification;
 using LoggingWay.Contracts;
 using LoggingWayPlugin.Api;
 using MessagePack;
@@ -124,7 +125,7 @@ public sealed class UploadQueue : IDisposable
         catch (Exception ex)
         {
             Service.Log.Error(ex, "Could not save the encounter");
-            PrintError($"The encounter could not be saved: {ex.Message}");
+            Notifier.Show($"The encounter could not be saved: {ex.Message}", NotificationType.Error);
         }
     });
 
@@ -276,12 +277,9 @@ public sealed class UploadQueue : IDisposable
                 JobId = reply.JobId,
             });
 
-            if (_config.SendChatNotificationsOnUpload)
-            {
-                Print(entry.Outcome == EncounterOutcome.Clear
-                    ? $"Encounter uploaded for ranking, Job ID: {reply.JobId}"
-                    : "Wipe uploaded, wipes are not ranked");
-            }
+            // Clears are announced once their ranking is ready, see UploadView
+            if (entry.Outcome != EncounterOutcome.Clear && _config.SendChatNotificationsOnUpload)
+                Notifier.Show("Wipe uploaded, wipes are not ranked");
             if (entry.Outcome == EncounterOutcome.Clear)
                 _ = Service.Framework.RunOnFrameworkThread(() => ClearUploaded?.Invoke(reply.JobId));
         }
@@ -299,20 +297,20 @@ public sealed class UploadQueue : IDisposable
             Service.Log.Warning($"Upload of {entry.Id} failed, retrying in {backoff.TotalSeconds:N0}s: {ex.Message}");
             // Being rate limited is expected while flushing a backlog, it only delays the upload
             if (attempts == 1 && !ex.IsRateLimited)
-                PrintError($"Encounter upload failed, it will be retried automatically: {ex.Message}");
+                Notifier.Show($"Encounter upload failed, it will be retried automatically: {ex.Message}", NotificationType.Warning);
         }
         catch (Exception ex)
         {
             Store(entry with { Status = StoredEncounterStatus.Failed, Attempts = attempts, LastError = ex.Message, NextAttemptAt = null });
             Service.Log.Error($"Upload of {entry.Id} was rejected: {ex.Message}");
-            PrintError(ex switch
+            Notifier.Show(ex switch
             {
                 ApiException { StatusCode: HttpStatusCode.UnprocessableEntity } =>
                     $"Encounter upload rejected: {ex.Message}. Retry it from /loggingway encounters once that is fixed",
                 ApiException { StatusCode: HttpStatusCode.RequestEntityTooLarge } =>
                     $"Encounter upload rejected: {ex.Message}. It is kept in /loggingway encounters but cannot be uploaded",
                 _ => $"Encounter upload rejected: {ex.Message}",
-            });
+            }, NotificationType.Error);
         }
         finally
         {
@@ -362,10 +360,4 @@ public sealed class UploadQueue : IDisposable
 
     private string PayloadPath(string id) => Path.Combine(Directory, id + PayloadExtension);
     private string MetadataPath(string id) => Path.Combine(Directory, id + MetadataExtension);
-
-    private static void Print(string message) =>
-        _ = Service.Framework.RunOnFrameworkThread(() => Service.ChatGui.Print($"[LoggingWay]{message}"));
-
-    private static void PrintError(string message) =>
-        _ = Service.Framework.RunOnFrameworkThread(() => Service.ChatGui.PrintError($"[LoggingWay]{message}"));
 }

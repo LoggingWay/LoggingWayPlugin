@@ -1,41 +1,39 @@
 using LoggingWay.Contracts;
 using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace LoggingWayPlugin.RPC
 {
-    public enum UploadPhase { Idle, Queued, Polling, Done, Failed }
+    public enum UploadPhase { Idle, Polling, Done, Failed }
 
+    // Written by the poll loop and read by the UI, the phase is published last so the other fields are visible once it changes
     public class UploadJobState
     {
-        public UploadPhase Phase { get; private set; } = UploadPhase.Idle;
+        private volatile UploadPhase _phase = UploadPhase.Idle;
+        public UploadPhase Phase => _phase;
         public string? JobId { get; private set; }
-        public DateTimeOffset? QueuedAt { get; private set; }
+        public DateTime StartedAt { get; private set; }
         public PollJobResultReply? Result { get; private set; }
         public string? ErrorMessage { get; private set; }
 
-        public bool IsTerminal => Phase is UploadPhase.Done or UploadPhase.Failed;
-
-        internal void SetQueued(string jobId, DateTimeOffset queuedAt)
+        internal void SetPolling(string jobId)
         {
             JobId = jobId;
-            QueuedAt = queuedAt;
-            Phase = UploadPhase.Queued;
+            StartedAt = DateTime.UtcNow;
+            Result = null;
+            ErrorMessage = null;
+            _phase = UploadPhase.Polling;
         }
-
-        internal void SetPolling() => Phase = UploadPhase.Polling;
 
         internal void SetDone(PollJobResultReply result)
         {
             Result = result;
-            Phase = UploadPhase.Done;
+            _phase = UploadPhase.Done;
         }
 
         internal void SetFailed(string error)
         {
             ErrorMessage = error;
-            Phase = UploadPhase.Failed;
+            _phase = UploadPhase.Failed;
         }
     }
 }

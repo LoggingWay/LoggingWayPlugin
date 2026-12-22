@@ -34,6 +34,8 @@ namespace LoggingWayPlugin
         [PluginService] public static IJobGauges Gauges { get; private set; } = null!;
         [PluginService] public static ICondition Condition { get; private set; } = null!;
         [PluginService] public static ITextureProvider TextureProvider { get; private set; } = null!;
+        [PluginService] public static ITextureReadbackProvider TextureReadbackProvider { get; private set; } = null!;
+        [PluginService] public static IPlayerState PlayerState { get; private set; } = null!;
         public static void Initialize(IDalamudPluginInterface pluginInterface)
             => pluginInterface.Create<Service>();
     }

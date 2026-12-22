@@ -55,6 +55,9 @@ public sealed class LoggingwayApiClient : IDisposable
     }
 
 
+    // The website is served from the root of the host, the API under api/v1/
+    public Uri BuildEncounterPageUri(long encounterId) => new(_baseUri, $"../../encounters/{encounterId}");
+
     public Uri BuildAuthorizeUri(AuthPurpose purpose, string redirectUri, string state, string codeChallenge)
     {
         var query = string.Join('&',
@@ -147,6 +150,25 @@ public sealed class LoggingwayApiClient : IDisposable
         }, ct).ConfigureAwait(false);
         await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
         return await ReadJsonAsync<NewEncounterReply>(response, ct).ConfigureAwait(false);
+    }
+
+    // plate: a MessagePack AdventurePlateUpload, portrait: the WebP portrait
+    public async Task UploadAdventurePlateAsync(byte[] plate, byte[] portrait, CancellationToken ct)
+    {
+        using var response = await SendAuthorizedAsync(() =>
+        {
+            var plateContent = new ByteArrayContent(plate);
+            plateContent.Headers.ContentType = new MediaTypeHeaderValue(AdventurePlateUpload.ContentType);
+            var portraitContent = new ByteArrayContent(portrait);
+            portraitContent.Headers.ContentType = new MediaTypeHeaderValue(AdventurePlateUpload.PortraitContentType);
+            var form = new MultipartFormDataContent
+            {
+                { plateContent, "plate" },
+                { portraitContent, "portrait", "portrait.webp" },
+            };
+            return new HttpRequestMessage(HttpMethod.Put, new Uri(_baseUri, "me/plate")) { Content = form };
+        }, ct).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
     }
 
 

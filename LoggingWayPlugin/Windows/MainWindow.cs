@@ -92,7 +92,7 @@ public class MainWindow : Window, IDisposable
         {
             if (right)
             {
-                Card("##details", "Encounter details", new Vector2(0, MathF.Floor(avail.Y * 0.42f)), DrawEncounterDetails);
+                Card("##details", "Encounter details", new Vector2(0, MathF.Floor(avail.Y * 0.42f)), DrawEncounterDetails, DrawEncounterDetailsActions);
                 Card("##leaderboard", "Leaderboard", new Vector2(0, 0), DrawLeaderboard, DrawLeaderboardActions);
             }
         }
@@ -109,7 +109,7 @@ public class MainWindow : Window, IDisposable
             ImGui.TextDisabled("Not logged in");
         DrawUploadQueueHint();
 
-        string[] buttons = loggedIn ? ["Logout", "Saved", "Meter", "Settings"] : ["Saved", "Meter", "Settings"];
+        string[] buttons = loggedIn ? ["Logout", "Plate", "Saved", "Meter", "Settings"] : ["Plate", "Saved", "Meter", "Settings"];
         var style = ImGui.GetStyle();
         var rightW = buttons.Sum(b => ImGui.CalcTextSize(b).X + style.FramePadding.X * 2) + style.ItemSpacing.X * (buttons.Length - 1);
         ImGui.SameLine(ImGui.GetWindowContentRegionMax().X - rightW);
@@ -119,6 +119,11 @@ public class MainWindow : Window, IDisposable
                 _ = loggingwayManager.Logout();
             ImGui.SameLine();
         }
+        if (ImGui.Button("Plate"))
+            plugin.TogglePlateUi();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Share your adventurer plate on your LoggingWay profile");
+        ImGui.SameLine();
         if (ImGui.Button("Saved"))
             plugin.ToggleLocalEncountersUi();
         if (ImGui.IsItemHovered())
@@ -258,6 +263,17 @@ public class MainWindow : Window, IDisposable
         }
     }
 
+    private void DrawEncounterDetailsActions()
+    {
+        if (_selectedEncounterId == 0)
+            return;
+        RightAlign(ImGui.CalcTextSize("Open on site").X + ImGui.GetStyle().FramePadding.X * 2);
+        if (ImGui.SmallButton("Open on site"))
+            loggingwayManager.OpenEncounterPage(_selectedEncounterId);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Open this encounter on the LoggingWay website");
+    }
+
     private void DrawEncounterDetails()
     {
         var encounter = mainView.Encounters.Data?.FirstOrDefault(e => e.EncounterId == _selectedEncounterId);
@@ -327,7 +343,7 @@ public class MainWindow : Window, IDisposable
             ImGui.TableNextColumn();
             ImGui.TextDisabled(JobAbbreviation(ranking.JobId));
             ImGui.TableNextColumn();
-            ImGui.TextColored(ParseColor(ranking.Percentile), ranking.Percentile.ToString());
+            ImGui.TextColored(UIHelpers.ParseColor(ranking.Percentile), ranking.Percentile.ToString());
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip($"{ranking.CharacterName}\npScore {ranking.Pscore:F1}\n#{ranking.Rank} / {ranking.TotalRanked} {JobAbbreviation(ranking.JobId)}, #{ranking.GlobalRank} / {ranking.GlobalTotalRank} overall");
         }
@@ -480,16 +496,6 @@ public class MainWindow : Window, IDisposable
                 break;
         }
     }
-
-    private static Vector4 ParseColor(int percentile) => percentile switch
-    {
-        >= 100 => new Vector4(0.90f, 0.80f, 0.50f, 1f),
-        >= 95 => new Vector4(1.00f, 0.50f, 0.00f, 1f),
-        >= 75 => new Vector4(0.64f, 0.21f, 0.93f, 1f),
-        >= 50 => new Vector4(0.00f, 0.44f, 1.00f, 1f),
-        >= 25 => new Vector4(0.12f, 1.00f, 0.00f, 1f),
-        _ => new Vector4(0.40f, 0.40f, 0.40f, 1f),
-    };
 
     private static void RightAlign(float width)
     {
