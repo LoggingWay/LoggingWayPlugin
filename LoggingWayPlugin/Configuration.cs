@@ -49,8 +49,6 @@ public class Configuration : IPluginConfiguration
     // Renamed when the DTOs moved out of Proto, so configs saved with the old $type names skip the stale caches instead of failing to load
     public OperationState<IReadOnlyList<CharacterInfo>> CachedCharacters { get; set; } = new();
     public OperationState<IReadOnlyList<EncounterSummary>> CachedEncounters { get; set; } = new();
-    //Debug values
-    public bool IsConfigWindowMovable { get; set; } = true;
 
 
     public void Save()

@@ -35,18 +35,6 @@ public class ConfigWindow : Window, IDisposable
 
     public void Dispose() { }
 
-    public override void PreDraw()
-    {
-        if (configuration.IsConfigWindowMovable)
-        {
-            Flags &= ~ImGuiWindowFlags.NoMove;
-        }
-        else
-        {
-            Flags |= ImGuiWindowFlags.NoMove;
-        }
-    }
-
     public override void Draw()
     {
 
@@ -202,12 +190,6 @@ public class ConfigWindow : Window, IDisposable
         ImGui.Spacing();
         ImGui.Text("Windows");
         ImGui.Separator();
-        var movable = configuration.IsConfigWindowMovable;
-        if (ImGui.Checkbox("Allow moving this settings window", ref movable))
-        {
-            configuration.IsConfigWindowMovable = movable;
-            configuration.Save();
-        }
         if (ImGui.Button("Show the welcome window"))
             openOnboarding();
         ImGui.EndTabItem();
