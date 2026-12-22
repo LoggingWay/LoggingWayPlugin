@@ -2,7 +2,6 @@
 At long last it's here [video](https://youtu.be/pIMKLOHAcbk), please read the entire readme before downloading or using the plugin
 
 # Contributors or would be contributors
-I'm forced to put this project on the back burner for a bit, there are a couple of key critical changes I will make, namely getting rid of the gRPC service entirely and the "PlayerJoin" jank I wrote after rewritting the parsing code for the 50th time.
 If you wish to contribute, please join the discord or dm directly before doing so, please do not submit fully AI written PR without even reviewing the code.
 # LoggingWay
 
@@ -38,3 +37,5 @@ Either open an issue here or join us in [Discord](https://discord.gg/apKPyWpZm8)
 
 Do not install by manually downloading a release and putting it in your dev plugin.
 - https://raw.githubusercontent.com/LoggingWay/LoggingWayPlugin/main/repo.json
+
+Icon is from:https://tenor.com/fr/view/ff14-lopporit-bunny-threeway-eyebrows-gif-24391473, if you know the original artist for credit feel free to reach out

@@ -110,15 +110,24 @@ namespace LoggingWayPlugin.Windows
             return m > 0 ? $"{m}m{s:D2}s" : $"{s}s";
         }
 
-        public static string JobIdToClassJob(uint jobId)
+        // Rank 1 is 100, last place out of many tends to 0
+        public static int Percentile(long rank, long totalRanked) =>
+            totalRanked > 0 && rank > 0 ? (int)Math.Floor(100.0 * (totalRanked - rank + 1) / totalRanked) : 0;
+
+        public static Vector4 ParseColor(int percentile) => percentile switch
         {
-            var res = Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>()?.GetRow(jobId).Name.ToString() ?? "JobID not found";
-            return res;
-        }
-        public static string CfcIdToCfcName(uint cfcId)
-        {
-            var res = Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>()?.GetRow(cfcId).Name.ToString() ?? "CFCID not found";
-            return res;
-        }
+            >= 100 => new Vector4(0.90f, 0.80f, 0.50f, 1f),
+            >= 95 => new Vector4(1.00f, 0.50f, 0.00f, 1f),
+            >= 75 => new Vector4(0.64f, 0.21f, 0.93f, 1f),
+            >= 50 => new Vector4(0.00f, 0.44f, 1.00f, 1f),
+            >= 25 => new Vector4(0.12f, 1.00f, 0.00f, 1f),
+            _ => new Vector4(0.40f, 0.40f, 0.40f, 1f),
+        };
+
+        public static string JobIdToClassJob(uint jobId) =>
+            Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().GetRowOrDefault(jobId)?.Name.ToString() ?? $"Job {jobId}";
+
+        public static string CfcIdToCfcName(uint cfcId) =>
+            Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>().GetRowOrDefault(cfcId)?.Name.ToString() ?? $"Duty {cfcId}";
     }
 }

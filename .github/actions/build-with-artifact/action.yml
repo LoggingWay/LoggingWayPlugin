@@ -1,0 +1,41 @@
+name: 'Build and upload Artifact'
+description: 'Build the plugin, zip its output as LoggingWayPlugin.zip and upload it as an artifact.'
+inputs:
+  configuration:
+    description: 'Release or Debug.'
+    required: false
+    default: 'Release'
+  version:
+    description: 'Tag to version the build with (testing_ prefix allowed). Empty keeps the csproj version.'
+    required: false
+    default: ''
+
+runs:
+  using: "composite"
+  steps:
+    - name: Build
+      shell: pwsh
+      run: |
+        $version = '${{ inputs.version }}' -replace '^testing_'
+        if ([string]::IsNullOrWhiteSpace($version)) {
+          dotnet build --no-restore --nologo --configuration ${{ inputs.configuration }}
+        }
+        else {
+          # Dalamud compares AssemblyVersion, so the tag has to be a plain a.b.c.d version
+          [void][version]$version
+          dotnet build --no-restore --nologo --configuration ${{ inputs.configuration }} -p:Version=$version -p:FileVersion=$version -p:AssemblyVersion=$version
+        }
+
+    - name: Create Archive
+      shell: pwsh
+      run: |
+        # The LoggingWayPlugin subfolder is DalamudPackager's own output (Release only), keep it out of the zip
+        $out = 'LoggingWayPlugin/bin/x64/${{ inputs.configuration }}'
+        Get-ChildItem $out -Exclude LoggingWayPlugin | Compress-Archive -DestinationPath LoggingWayPlugin.zip
+        (Get-Content -Raw "$out/LoggingWayPlugin.json" | ConvertFrom-Json).AssemblyVersion
+
+    - name: Upload the Build Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: LoggingWayPlugin-${{ inputs.configuration }}
+        path: ./LoggingWayPlugin.zip

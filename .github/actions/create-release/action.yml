@@ -1,0 +1,25 @@
+name: 'Create and Upload Release'
+description: 'Create a GitHub release for the pushed tag with LoggingWayPlugin.zip attached.'
+inputs:
+  token:
+    description: 'The GitHub token.'
+    required: true
+  version:
+    description: 'The tag to release.'
+    required: true
+  testing:
+    description: 'Whether this is a testing release, published as a prerelease.'
+    required: false
+    default: 'false'
+
+runs:
+  using: "composite"
+  steps:
+    - name: Create Release
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        $flags = @()
+        if ([System.Convert]::ToBoolean('${{ inputs.testing }}')) { $flags += '--prerelease' }
+        gh release create '${{ inputs.version }}' ./LoggingWayPlugin.zip --verify-tag --generate-notes --title 'LoggingWayPlugin ${{ inputs.version }}' @flags

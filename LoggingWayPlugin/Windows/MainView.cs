@@ -1,4 +1,5 @@
-using LoggingWayPlugin.Proto;
+using LoggingWay.Contracts;
+using LoggingWayPlugin.Api;
 using LoggingWayPlugin.RPC;
 using System;
 using System.Collections.Generic;
@@ -6,13 +7,20 @@ using System.Text;
 
 namespace LoggingWayPlugin.Windows
 {
+    // Rank is among the same job, global rank among every job on the duty
+    internal sealed record DutyRanking(uint CfcId, uint JobId, string CharacterName, float Pscore, long Rank, long TotalRanked, long GlobalRank, long GlobalTotalRank)
+    {
+        public int Percentile => UIHelpers.Percentile(Rank, TotalRanked);
+    }
+
     internal class MainView : IDisposable
     {
-        public OperationState<IReadOnlyList<Character>> Characters { get; } = new();
-        public OperationState<IReadOnlyList<Encounter>> Encounters { get; } = new();
+        public OperationState<IReadOnlyList<CharacterInfo>> Characters { get; } = new();
+        public OperationState<IReadOnlyList<EncounterSummary>> Encounters { get; } = new();
         public OperationState<EncounterPlayerBreakdown> Breakdown { get; } = new();
 
-        public OperationState<IReadOnlyList<LeaderBoardEntry>> Leaderboard { get; } = new();
+        public OperationState<GetLeaderBoardReply> Leaderboard { get; } = new();
+        public OperationState<IReadOnlyList<DutyRanking>> Rankings { get; } = new();
 
         private readonly LoggingwayManager loggingwayManager;
         private Configuration configuration;
@@ -20,13 +28,13 @@ namespace LoggingWayPlugin.Windows
         {
             loggingwayManager = manager;
             configuration = config;//only preserve successfull results
-            if (configuration.Characters != null && configuration.Characters.Status == OperationStatus.Success)
+            if (configuration.CachedCharacters != null && configuration.CachedCharacters.Status == OperationStatus.Success)
             {
-                Characters = configuration.Characters;
+                Characters = configuration.CachedCharacters;
             }
-            if (configuration.Encounters != null && configuration.Encounters.Status == OperationStatus.Success)
+            if (configuration.CachedEncounters != null && configuration.CachedEncounters.Status == OperationStatus.Success)
             {
-                Encounters = configuration.Encounters;
+                Encounters = configuration.CachedEncounters;
             }
         }
 
@@ -35,7 +43,7 @@ namespace LoggingWayPlugin.Windows
             await RunOperation(Characters, async () =>
             {
                 var reply = await loggingwayManager.GetCharacters();
-                return (IReadOnlyList<Character>)reply.Characters.ToList();
+                return (IReadOnlyList<CharacterInfo>)reply.Characters;
             });
         }
 
@@ -44,34 +52,58 @@ namespace LoggingWayPlugin.Windows
             await RunOperation(Encounters, async () =>
             {
                 var reply = await loggingwayManager.GetMyEncounters(zoneId);
-                return (IReadOnlyList<Encounter>)reply.Encounters.ToList();
+                return (IReadOnlyList<EncounterSummary>)reply.Encounters;
             });
         }
 
-        public async void FindEncounterBreakdown(long encounterId)
+        // Selection can change while a request is in flight, so callers ask every frame and we refetch once it lands
+        public long BreakdownEncounterId { get; private set; }
+
+        public void EnsureBreakdown(long encounterId)
         {
-            await RunOperation(Breakdown, async () =>
+            if (encounterId == BreakdownEncounterId || Breakdown.IsLoading)
+                return;
+            BreakdownEncounterId = encounterId;
+            _ = RunOperation(Breakdown, async () =>
             {
                 var reply = await loggingwayManager.GetEncounterStats(encounterId);
-                return reply.Playerstats;
+                return reply.PlayerStats;
             });
         }
 
-        public async void RefreshLeaderBoard(uint cfcId)
+        // jobId 0 means all jobs
+        public (uint CfcId, uint JobId) LeaderboardKey { get; private set; }
+
+        public void EnsureLeaderBoard(uint cfcId, uint jobId)
         {
-            await RunOperation(Leaderboard, async () =>
-            {
-                var reply = await loggingwayManager.GetLeaderBoard(cfcId);
-                return (IReadOnlyList<LeaderBoardEntry>)reply.Entry.ToList();
-            });
+            if ((cfcId, jobId) == LeaderboardKey || Leaderboard.IsLoading)
+                return;
+            LeaderboardKey = (cfcId, jobId);
+            _ = RunOperation(Leaderboard, () => loggingwayManager.GetLeaderBoard(cfcId, jobId));
         }
 
-        public async void RefreshLeaderBoard(uint cfcId, uint jobId)
+        public void RefreshLeaderBoard()
         {
-            await RunOperation(Leaderboard, async () =>
+            if (LeaderboardKey.CfcId == 0)
+                return;
+            _ = RunOperation(Leaderboard, () => loggingwayManager.GetLeaderBoard(LeaderboardKey.CfcId, LeaderboardKey.JobId));
+        }
+
+        public DateTime? RankingsSource { get; private set; }
+
+        // Refetched whenever the encounter list is, a new upload can change a best parse
+        public void EnsureRankings()
+        {
+            if (Rankings.IsLoading || Encounters.Status != OperationStatus.Success || Encounters.LastUpdated == RankingsSource)
+                return;
+            RankingsSource = Encounters.LastUpdated;
+            _ = RunOperation(Rankings, async () =>
             {
-                var reply = await loggingwayManager.GetLeaderBoard(cfcId, jobId);
-                return (IReadOnlyList<LeaderBoardEntry>)reply.Entry.ToList();
+                var reply = await loggingwayManager.GetMyRankings();
+                return (IReadOnlyList<DutyRanking>)reply.Rankings
+                    .Select(r => new DutyRanking(r.CfcId, r.JobId, r.Character?.Name ?? string.Empty, r.Pscore, r.Rank, r.TotalRanked, r.GlobalRank, r.GlobalTotalRank))
+                    .OrderByDescending(r => r.Percentile)
+                    .ToList();
             });
         }
 
@@ -95,8 +127,8 @@ namespace LoggingWayPlugin.Windows
 
         public void Dispose()
         {
-            configuration.Characters = Characters;
-            configuration.Encounters = Encounters;
+            configuration.CachedCharacters = Characters;
+            configuration.CachedEncounters = Encounters;
             configuration.Save();
         }
     }
