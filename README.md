@@ -37,3 +37,5 @@ Either open an issue here or join us in [Discord](https://discord.gg/apKPyWpZm8)
 
 Do not install by manually downloading a release and putting it in your dev plugin.
 - https://raw.githubusercontent.com/LoggingWay/LoggingWayPlugin/main/repo.json
+
+Icon is from:https://tenor.com/fr/view/ff14-lopporit-bunny-threeway-eyebrows-gif-24391473, if you know the original artist for credit feel free to reach out

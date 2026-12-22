@@ -45,6 +45,8 @@ runs:
         $entry = $json[0]
         $entry.LastUpdate = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 
+        $entry.IconUrl = "https://raw.githubusercontent.com/${{ github.repository }}/${{ inputs.branch }}/images/icon.png"
+
         # A stable release newer than the current testing build also becomes the testing build
         if ($testing -or $ver -gt [version]$entry.TestingAssemblyVersion) {
           $entry.TestingAssemblyVersion = $verText
