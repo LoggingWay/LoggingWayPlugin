@@ -95,6 +95,10 @@ public sealed class OverlayBridge : IDisposable
             WriteDamage(w, view.Damage, view.Dps, 100);
             WriteHealing(w, view.Healed, view.Hps, 100);
             w.WriteString("deaths", view.Deaths.ToString(Inv));
+            var top = view.Rows.Select(r => r.Combatant).MaxBy(c => c.MaxHit);
+            var topName = top is { IsLocalPlayer: true } ? "YOU" : top?.Name;
+            w.WriteString("maxhit", top is { MaxHit: > 0 } ? $"{topName}-{top.MaxHitSkill}-{top.MaxHit.ToString(Inv)}" : "");
+            w.WriteString("MAXHIT", top is { MaxHit: > 0 } ? top.MaxHit.ToString(Inv) : "");
             w.WriteEndObject();
 
             w.WriteStartObject("Combatant");

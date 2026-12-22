@@ -9,24 +9,30 @@ using System.Text.Json;
 namespace LoggingWayPlugin.Overlay;
 
 // Speaks the subset of the OverlayPlugin WebSocket protocol that ACT-style meters (NativeMeters, browser overlays) need:
-// clients send {"call":"subscribe","events":["CombatData"]} and then receive CombatData broadcasts
+// clients send {"call":"subscribe","events":["CombatData"]} and then receive CombatData broadcasts.
+// Legacy ACTWebSocket clients (HOST_PORT overlays) connect to /MiniParse, never subscribe, and expect a broadcast envelope
 public sealed class OverlayServer : IDisposable
 {
     private const string HandshakeGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     private const int MaxHeaderBytes = 8192;
     private const int MaxMessageBytes = 64 * 1024;
 
-    private sealed class Client(WebSocket socket)
+    private const string LegacyPath = "/MiniParse";
+    private static readonly byte[] LegacyPrefix = Encoding.UTF8.GetBytes("{\"type\":\"broadcast\",\"msgtype\":\"CombatData\",\"msg\":");
+
+    private sealed class Client(WebSocket socket, bool legacy)
     {
         public WebSocket Socket { get; } = socket;
+        public bool Legacy { get; } = legacy;
         public SemaphoreSlim SendLock { get; } = new(1, 1);
-        public volatile bool SubscribedToCombatData;
+        public volatile bool SubscribedToCombatData = legacy;
     }
 
     private readonly ConcurrentDictionary<Client, byte> clients = new();
     private TcpListener? listener;
     private CancellationTokenSource? cts;
     private volatile byte[]? lastCombatData;
+    private volatile byte[]? lastLegacyCombatData;
 
     public volatile string Status = "Stopped";
     public int Port { get; private set; }
@@ -70,6 +76,7 @@ public sealed class OverlayServer : IDisposable
             client.Socket.Abort();
         clients.Clear();
         lastCombatData = null;
+        lastLegacyCombatData = null;
         Status = "Stopped";
     }
 
@@ -77,12 +84,23 @@ public sealed class OverlayServer : IDisposable
 
     public void BroadcastCombatData(byte[] message)
     {
+        var legacyMessage = WrapLegacy(message);
         lastCombatData = message;
+        lastLegacyCombatData = legacyMessage;
         foreach (var client in clients.Keys)
         {
             if (client.SubscribedToCombatData)
-                _ = SendAsync(client, message, skipIfBusy: true);
+                _ = SendAsync(client, client.Legacy ? legacyMessage : message, skipIfBusy: true);
         }
+    }
+
+    private static byte[] WrapLegacy(byte[] message)
+    {
+        var wrapped = new byte[LegacyPrefix.Length + message.Length + 1];
+        LegacyPrefix.CopyTo(wrapped, 0);
+        message.CopyTo(wrapped, LegacyPrefix.Length);
+        wrapped[^1] = (byte)'}';
+        return wrapped;
     }
 
     private async Task AcceptLoop(TcpListener tcpListener, CancellationToken token)
@@ -115,7 +133,8 @@ public sealed class OverlayServer : IDisposable
         {
             tcp.NoDelay = true;
             var stream = tcp.GetStream();
-            if (!await TryHandshake(stream, token).ConfigureAwait(false))
+            var path = await TryHandshake(stream, token).ConfigureAwait(false);
+            if (path == null)
                 return;
 
             var socket = WebSocket.CreateFromStream(stream, new WebSocketCreationOptions
@@ -123,9 +142,11 @@ public sealed class OverlayServer : IDisposable
                 IsServer = true,
                 KeepAliveInterval = TimeSpan.FromSeconds(30),
             });
-            client = new Client(socket);
+            client = new Client(socket, path.StartsWith(LegacyPath, StringComparison.OrdinalIgnoreCase));
             clients.TryAdd(client, 0);
-            Service.Log.Debug($"Overlay client connected from {tcp.Client.RemoteEndPoint}");
+            Service.Log.Debug($"Overlay client connected from {tcp.Client.RemoteEndPoint} on {path}");
+            if (client.Legacy && lastLegacyCombatData is { } snapshot)
+                await SendAsync(client, snapshot, skipIfBusy: false).ConfigureAwait(false);
             await ReceiveLoop(client, token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or IOException)
@@ -146,7 +167,8 @@ public sealed class OverlayServer : IDisposable
         }
     }
 
-    private static async Task<bool> TryHandshake(NetworkStream stream, CancellationToken token)
+    // Returns the request path, or null when the handshake failed
+    private static async Task<string?> TryHandshake(NetworkStream stream, CancellationToken token)
     {
         // Clients wait for the 101 before sending frames, so reading past the header can't eat websocket data
         var buffer = new byte[MaxHeaderBytes];
@@ -155,10 +177,10 @@ public sealed class OverlayServer : IDisposable
         while ((headerEnd = IndexOfHeaderEnd(buffer, length)) < 0)
         {
             if (length == buffer.Length)
-                return false;
+                return null;
             var read = await stream.ReadAsync(buffer.AsMemory(length), token).ConfigureAwait(false);
             if (read == 0)
-                return false;
+                return null;
             length += read;
         }
 
@@ -176,14 +198,15 @@ public sealed class OverlayServer : IDisposable
             || !headers.TryGetValue("Sec-WebSocket-Key", out var key))
         {
             await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 426 Upgrade Required\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"), token).ConfigureAwait(false);
-            return false;
+            return null;
         }
 
         var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + HandshakeGuid)));
         var response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
                        $"Sec-WebSocket-Accept: {accept}\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(response), token).ConfigureAwait(false);
-        return true;
+        var requestLine = lines[0].Split(' ');
+        return requestLine.Length > 1 ? requestLine[1] : "/";
     }
 
     private static int IndexOfHeaderEnd(byte[] buffer, int length)

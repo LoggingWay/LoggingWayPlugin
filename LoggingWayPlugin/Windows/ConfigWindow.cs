@@ -174,7 +174,23 @@ public class ConfigWindow : Window, IDisposable
         }
         else
             ImGui.TextDisabled(server.Status);
+
+        ImGui.Spacing();
+        ImGui.TextWrapped("For browser overlays (in game with Browsingway, or in OBS), add one of these to the overlay's URL:");
+        DrawCopyableParameter("Most overlays", $"?OVERLAY_WS=ws://127.0.0.1:{configuration.OverlayServerPort}/ws");
+        DrawCopyableParameter("Older overlays (e.g. Horizoverlay)", $"?HOST_PORT=ws://127.0.0.1:{configuration.OverlayServerPort}/");
+        ImGui.TextDisabled("Only damage meters work. Trigger and timer overlays such as cactbot need IINACT");
         ImGui.EndTabItem();
+    }
+
+    private static void DrawCopyableParameter(string label, string parameter)
+    {
+        ImGui.PushID(label);
+        if (ImGui.SmallButton("Copy"))
+            ImGui.SetClipboardText(parameter);
+        ImGui.PopID();
+        ImGui.SameLine();
+        ImGui.Text($"{label}: {parameter}");
     }
 
     private void DrawMainSettings()
