@@ -362,8 +362,9 @@ public class MainWindow : Window, IDisposable
 
     private void DrawLeaderboard()
     {
-        if (_leaderboardCfc.RowId == 0 && mainView.Encounters.Data?.FirstOrDefault() is { } latest)
-            _leaderboardCfc = contents.GetRow(latest.CfcId);
+        if (_leaderboardCfc.RowId == 0 && mainView.Encounters.Data?.FirstOrDefault() is { } latest
+            && contents.GetRowOrDefault(latest.CfcId) is { } latestCfc)
+            _leaderboardCfc = latestCfc;
 
         ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X * 0.6f);
         DrawDutyPicker();

@@ -76,7 +76,7 @@ public sealed class Plugin : IDalamudPlugin
             LocalEncountersWindow = new LocalEncountersWindow(uploadQueue, loggingwayManager, Configuration, ShowUploadResult);
             PlateWindow = new PlateWindow(plateSharer, loggingwayManager);
             OnboardingWindow = new OnboardingWindow(this) { IsOpen = !Configuration.OnboardingCompleted };
-            uploadQueue.ClearUploaded += ResultWindow.view.BeginPolling;
+            uploadQueue.ClearUploaded += OnClearUploaded;
 
             WindowSystem.AddWindow(ConfigWindow);
             WindowSystem.AddWindow(MainWindow);
@@ -234,6 +234,14 @@ public sealed class Plugin : IDalamudPlugin
             Notifier.Show($"{duty}: you are not logged in to LoggingWay. Pulls are saved and uploaded once you log in", Dalamud.Interface.ImGuiNotification.NotificationType.Warning, ToggleMainUi);
         else
             Notifier.Show($"{duty}: your pulls will be uploaded to LoggingWay, clears are ranked");
+    }
+
+    private void OnClearUploaded(string jobId, bool retried)
+    {
+        if (retried)
+            ResultWindow.view.AnnounceWhenReady(jobId);
+        else
+            ResultWindow.view.BeginPolling(jobId);
     }
 
     private void ShowUploadResult(string jobId)

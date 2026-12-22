@@ -35,8 +35,49 @@ public sealed class LogManager : IDisposable
         Service.DutyState.DutyWiped += OnDutyWiped;
         Service.DutyState.DutyCompleted += OnDutyCompleted;
 
+        if (config.KeepRawLogsDays > 0)
+        {
+            var directory = LogDirectory;
+            var cutoff = DateTime.UtcNow - TimeSpan.FromDays(config.KeepRawLogsDays);
+            _ = Task.Run(() => Prune(directory, cutoff));
+        }
+
         // Plugin loaded while already inside a duty
         _ = Service.Framework.RunOnFrameworkThread(() => OnTerritoryChanged(Service.ClientState.TerritoryType));
+    }
+
+    // Only our own extensions, the log folder can be one the user shares with other files. Dumps go with their log
+    private static void Prune(string directory, DateTime cutoff)
+    {
+        try
+        {
+            if (!Directory.Exists(directory))
+                return;
+            var deleted = 0;
+            foreach (var pattern in new[] { "*" + LogFormat.Extension, "*" + LogFormat.Extension + ".txt" })
+            {
+                foreach (var path in Directory.EnumerateFiles(directory, pattern))
+                {
+                    try
+                    {
+                        if (File.GetLastWriteTimeUtc(path) >= cutoff)
+                            continue;
+                        File.Delete(path);
+                        deleted++;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Service.Log.Warning($"Could not delete old raw log {path}: {ex.Message}");
+                    }
+                }
+            }
+            if (deleted > 0)
+                Service.Log.Information($"Deleted {deleted} raw log file(s) older than {cutoff.ToLocalTime():yyyy-MM-dd}");
+        }
+        catch (Exception ex)
+        {
+            Service.Log.Warning(ex, "Could not prune old raw logs");
+        }
     }
 
     public void Dispose()

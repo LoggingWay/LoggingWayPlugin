@@ -124,15 +124,10 @@ namespace LoggingWayPlugin.Windows
             _ => new Vector4(0.40f, 0.40f, 0.40f, 1f),
         };
 
-        public static string JobIdToClassJob(uint jobId)
-        {
-            var res = Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>()?.GetRow(jobId).Name.ToString() ?? "JobID not found";
-            return res;
-        }
-        public static string CfcIdToCfcName(uint cfcId)
-        {
-            var res = Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>()?.GetRow(cfcId).Name.ToString() ?? "CFCID not found";
-            return res;
-        }
+        public static string JobIdToClassJob(uint jobId) =>
+            Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>().GetRowOrDefault(jobId)?.Name.ToString() ?? $"Job {jobId}";
+
+        public static string CfcIdToCfcName(uint cfcId) =>
+            Service.DataManager.GetExcelSheet<Lumina.Excel.Sheets.ContentFinderCondition>().GetRowOrDefault(cfcId)?.Name.ToString() ?? $"Duty {cfcId}";
     }
 }

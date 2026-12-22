@@ -61,12 +61,12 @@ public sealed class LoggingwayManager : IDisposable
         }
     }
 
-    public Task Logout() => Task.Run(async () =>
+    public Task Logout()
     {
         CancelPendingFlow();
-        await _client.LogoutAsync(_disposeCts.Token).ConfigureAwait(false);
         _loginState = LoggingwayLoginState.NotLoggedIn;
-    });
+        return Task.Run(() => _client.LogoutAsync(_disposeCts.Token));
+    }
 
     public bool UpdateClient(string newEndpoint)
     {
@@ -126,7 +126,7 @@ public sealed class LoggingwayManager : IDisposable
         if (purpose == AuthPurpose.Login)
             _loginState = LoggingwayLoginState.LoggingIn;
 
-            return Task.Run(async () =>
+        return Task.Run(async () =>
         {
             try
             {
@@ -198,7 +198,7 @@ public sealed class LoggingwayManager : IDisposable
     }
 
 
-    // compressedUpload: see EncounterRecorder
+    // compressedUpload: see UploadQueue
     public Task<NewEncounterReply> SubmitEncounter(byte[] compressedUpload) =>
         Run(ct => _client.SubmitEncounterAsync(compressedUpload, ct));
 

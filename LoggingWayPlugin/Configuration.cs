@@ -15,7 +15,9 @@ public class Configuration : IPluginConfiguration
 
 
     // Plugin settings
-    public bool EnableRawLogging { get; set; } = true;
+    public bool EnableRawLogging { get; set; } = false;
+    // Raw logs and their dumps are pruned on startup after this many days, 0 keeps them forever
+    public int KeepRawLogsDays { get; set; } = 14;
     // Outside of duties only when enabled, open world logs get large quickly
     public bool LogAllZones { get; set; } = false;
     // Empty means <plugin config dir>/logs

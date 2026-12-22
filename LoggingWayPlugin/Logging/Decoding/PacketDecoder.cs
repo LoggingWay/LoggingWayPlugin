@@ -354,7 +354,7 @@ public sealed class PacketDecoder
             ActionEffectType.Damage or ActionEffectType.BlockedDamage or ActionEffectType.ParriedDamage =>
                 $"{kind} {value}{((severity & 0x20) != 0 ? " crit" : string.Empty)}{((severity & 0x40) != 0 ? " DH" : string.Empty)} ({(DamageType)(param & 0xF)})"
                 + (bonusPercent != 0 ? $" +{bonusPercent}%" : string.Empty),
-            // Heal crit sits in param, unlike damage (matches PacketHandlersHooks, unverified against a capture)
+            // Heal crit sits in param, unlike damage (matches EncounterRecorder and LiveMeter, unverified against a capture)
             ActionEffectType.Heal => $"Heal {value}{((param & 0x20) != 0 ? " crit" : string.Empty)}",
             ActionEffectType.ApplyStatusEffectTarget or ActionEffectType.ApplyStatusEffectSource
                 or ActionEffectType.LoseStatusEffectTarget or ActionEffectType.LoseStatusEffectSource => $"{kind} {StatusName(value)}",

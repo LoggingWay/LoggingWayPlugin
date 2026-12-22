@@ -25,26 +25,6 @@
       <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
       <PackageReference Include="Unscrambler.XIV" Version="7.58.1" />
   </ItemGroup>
-    <ItemGroup>
-        <Reference Include="Reloaded.Hooks">
-            <HintPath>$(DalamudLibPath)Reloaded.Hooks.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="Reloaded.Hooks.Definitions">
-            <HintPath>$(DalamudLibPath)Reloaded.Hooks.Definitions.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="Reloaded.Assembler">
-            <HintPath>$(DalamudLibPath)Reloaded.Assembler.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-        <Reference Include="Reloaded.Memory">
-            <HintPath>$(DalamudLibPath)Reloaded.Memory.dll</HintPath>
-            <Private>false</Private>
-        </Reference>
-    </ItemGroup>
-
-
 
     <ItemGroup>
       <!-- Unpatched in 3.x, and only in ICC, histogram equalization and TIFF code. We only encode WebP from our own pixels -->

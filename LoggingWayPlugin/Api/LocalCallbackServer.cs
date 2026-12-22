@@ -59,16 +59,16 @@ internal static class LocalCallbackServer
                 var code = query["code"];
                 var state = query["state"];
 
-                if (!string.IsNullOrEmpty(error))
+                // Not ours (stale tab from an earlier attempt, or another page), keep waiting for the real one
+                if (state != expectedState)
                 {
-                    await RespondAsync(context, "Login failed, you can close this window and try again from the plugin.").ConfigureAwait(false);
-                    throw new InvalidOperationException($"Login was rejected: {query["error_description"] ?? error}");
-                }
-                if (state != expectedState || string.IsNullOrEmpty(code))
-                {
-                    // Not ours (stale tab from an earlier attempt), keep waiting for the real one
                     await RespondAsync(context, "This login link has expired, please use the most recent one.").ConfigureAwait(false);
                     continue;
+                }
+                if (!string.IsNullOrEmpty(error) || string.IsNullOrEmpty(code))
+                {
+                    await RespondAsync(context, "Login failed, you can close this window and try again from the plugin.").ConfigureAwait(false);
+                    throw new InvalidOperationException($"Login was rejected: {query["error_description"] ?? error ?? "no code returned"}");
                 }
 
                 await RespondAsync(context, "Login successful. You can close this window.").ConfigureAwait(false);

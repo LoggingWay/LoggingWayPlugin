@@ -41,8 +41,8 @@ public sealed record StoredEncounter
 }
 
 // Every pull is saved to disk before it is uploaded, so nothing is lost to a server outage or a game restart.
-// A single background worker uploads pending entries oldest first: transient errors back off and retry on their own,
-// rejections (4xx) are marked failed and only retried from the UI. All file I/O happens on the worker or the thread pool
+// A single background worker uploads pending entries oldest first: transient errors (network, 5xx, 401, 408, 429) back off and
+// retry on their own, other rejections are marked failed and only retried from the UI. All file I/O happens on the worker or the thread pool
 public sealed class UploadQueue : IDisposable
 {
     public const string PayloadExtension = ".lwenc";
@@ -70,8 +70,9 @@ public sealed class UploadQueue : IDisposable
     private volatile string? _uploadingId;
     private volatile string? _loadError;
 
-    // Job id of an uploaded clear, raised on the framework thread. Wipes are not ranked so there is nothing to poll for them
-    public event Action<string>? ClearUploaded;
+    // Job id of an uploaded clear, and whether an earlier attempt at it had failed. Raised on the framework thread.
+    // Wipes are not ranked so there is nothing to poll for them
+    public event Action<string, bool>? ClearUploaded;
 
     public string Directory { get; }
     // Newest first
@@ -281,7 +282,7 @@ public sealed class UploadQueue : IDisposable
             if (entry.Outcome != EncounterOutcome.Clear && _config.SendChatNotificationsOnUpload)
                 Notifier.Show("Wipe uploaded, wipes are not ranked");
             if (entry.Outcome == EncounterOutcome.Clear)
-                _ = Service.Framework.RunOnFrameworkThread(() => ClearUploaded?.Invoke(reply.JobId));
+                _ = Service.Framework.RunOnFrameworkThread(() => ClearUploaded?.Invoke(reply.JobId, entry.Attempts > 0));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

@@ -18,6 +18,7 @@ namespace LoggingWayPlugin.Windows
         private readonly LoggingwayManager manager;
         private readonly ResultWindow _resultWindow;
         private readonly Configuration _config;
+        private readonly CancellationTokenSource _disposeCts = new();
         private CancellationTokenSource? _pollCts;
 
         public UploadView(LoggingwayManager manager,ResultWindow resultWindow,Configuration config)
@@ -36,9 +37,17 @@ namespace LoggingWayPlugin.Windows
             var ct = _pollCts.Token;
             var breakdown = Breakdown = new();
             State.SetPolling(jobId);
-            _ = Task.Run(() => PollLoop(jobId, breakdown, ct));
+            _ = Task.Run(() => PollLoop(jobId, State, breakdown, ct));
             if (_config.AutoOpenResultWindow)
                 _resultWindow.IsOpen = true;
+        }
+
+        // A clear whose earlier upload failed only gets a toast, so a backlog being flushed does not take over the window.
+        // It polls on its own so it neither replaces nor is replaced by the result on screen
+        public void AnnounceWhenReady(string jobId)
+        {
+            var ct = _disposeCts.Token;
+            _ = Task.Run(() => PollLoop(jobId, new UploadJobState(), null, ct));
         }
 
         public void Retry()
@@ -47,8 +56,10 @@ namespace LoggingWayPlugin.Windows
                 BeginPolling(jobId);
         }
 
-        private async Task PollLoop(string jobId, OperationState<EncounterPlayerBreakdown> breakdown, CancellationToken ct)
+        // breakdown is null for AnnounceWhenReady
+        private async Task PollLoop(string jobId, UploadJobState state, OperationState<EncounterPlayerBreakdown>? breakdown, CancellationToken ct)
         {
+            var background = breakdown == null;
             var pollInterval = TimeSpan.FromSeconds(1);
             var backoff = TimeSpan.FromMilliseconds(500);
             var maxBackoff = TimeSpan.FromSeconds(15);
@@ -58,7 +69,7 @@ namespace LoggingWayPlugin.Windows
             {
                 if (DateTime.UtcNow > deadline)
                 {
-                    State.SetFailed("The server is taking longer than usual to process this encounter. It will show up in your recent encounters once it is done.");
+                    state.SetFailed("The server is taking longer than usual to process this encounter. It will show up in your recent encounters once it is done.");
                     return;
                 }
                 try
@@ -70,16 +81,17 @@ namespace LoggingWayPlugin.Windows
                     {
                         if (!string.IsNullOrEmpty(result.Error))
                         {
-                            State.SetFailed(result.Error);
-                            Announce($"The server could not process your clear: {result.Error}", NotificationType.Error, always: true);
+                            state.SetFailed(result.Error);
+                            Announce(jobId, $"The server could not process your clear: {result.Error}", NotificationType.Error, background, always: true);
                             return;
                         }
-                        State.SetDone(result);
-                        Announce(result.Rank == 0
-                            ? "Clear uploaded, it could not be ranked"
-                            : $"Clear ranked #{result.Rank} / {result.TotalRanked}, pScore {result.Pscore:F1}",
-                            NotificationType.Success);
-                        await LoadBreakdown(result.EncounterId, breakdown).ConfigureAwait(false);
+                        state.SetDone(result);
+                        var ranking = result.Rank == 0
+                            ? "it could not be ranked"
+                            : $"ranked #{result.Rank} / {result.TotalRanked}, pScore {result.Pscore:F1}";
+                        Announce(jobId, background ? $"Retried clear uploaded, {ranking}" : $"Clear uploaded, {ranking}", NotificationType.Success, background);
+                        if (breakdown != null)
+                            await LoadBreakdown(result.EncounterId, breakdown).ConfigureAwait(false);
                         return;
                     }
 
@@ -92,13 +104,13 @@ namespace LoggingWayPlugin.Windows
                 }
                 catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
                 {
-                    State.SetFailed("The upload job expired or could not be found. The encounter is still in your recent encounters if it was processed.");
+                    state.SetFailed("The upload job expired or could not be found. The encounter is still in your recent encounters if it was processed.");
                     return;
                 }
                 catch (ApiException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized
                                                              or HttpStatusCode.Forbidden)
                 {
-                    State.SetFailed(ex.Message);
+                    state.SetFailed(ex.Message);
                     return;
                 }
                 catch (ApiException ex) when (ex.IsTransient)
@@ -108,7 +120,7 @@ namespace LoggingWayPlugin.Windows
                 }
                 catch (Exception ex)
                 {
-                    State.SetFailed(ex.Message);
+                    state.SetFailed(ex.Message);
                     return;
                 }
             }
@@ -130,16 +142,28 @@ namespace LoggingWayPlugin.Windows
             }
         }
 
-        // The open window already shows the result, the toast is for when it was closed or never opened
-        private void Announce(string message, NotificationType type, bool always = false) =>
+        // The open window already shows its own result, the toast is for when it was closed or never opened.
+        // A background result is never on screen, so it always gets one
+        private void Announce(string jobId, string message, NotificationType type, bool background, bool always = false) =>
             _ = Service.Framework.RunOnFrameworkThread(() =>
             {
-                if ((always || _config.SendChatNotificationsOnUpload) && !_resultWindow.IsOpen)
+                if (!always && !_config.SendChatNotificationsOnUpload)
+                    return;
+                if (background)
+                    Notifier.Show(message, type, () => ShowResult(jobId));
+                else if (!_resultWindow.IsOpen)
                     Notifier.Show(message, type, () => _resultWindow.IsOpen = true);
             });
 
+        private void ShowResult(string jobId)
+        {
+            BeginPolling(jobId);
+            _resultWindow.IsOpen = true;
+        }
+
         public void Dispose()
         {
+            _disposeCts.Cancel();
             _pollCts?.Cancel();
             _pollCts?.Dispose();
         }

@@ -15,7 +15,7 @@ public sealed record MeterCombatant
     public uint JobId { get; init; }
     public bool IsLimitBreak { get; init; }
     public bool IsLocalPlayer { get; init; }
-    // The local player, their party and alliance, and everyone's pets. The rest only shows when expanded
+    // The local player, their party and alliance, and everyone's pets. The rest only shows in the All scope
     public bool InScope { get; init; }
 
     public long Damage { get; init; }

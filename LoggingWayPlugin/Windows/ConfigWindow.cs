@@ -119,6 +119,14 @@ public class ConfigWindow : Window, IDisposable
             configuration.LogDirectory = logDirectory;
             configuration.Save();
         }
+        var keepLogDays = configuration.KeepRawLogsDays;
+        ImGui.SetNextItemWidth(120);
+        if (ImGui.InputInt("Keep raw logs (days)", ref keepLogDays) && keepLogDays >= 0)
+        {
+            configuration.KeepRawLogsDays = keepLogDays;
+            configuration.Save();
+        }
+        ImGui.TextDisabled("0 keeps them forever. Applied on the next startup, dumps are deleted with their log");
         ImGui.TextDisabled(logManager.CurrentLogPath is { } path ? $"Writing to {path}" : "Not currently logging");
         ImGui.EndTabItem();
     }

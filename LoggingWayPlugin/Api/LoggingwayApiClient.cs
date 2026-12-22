@@ -300,7 +300,7 @@ public sealed class LoggingwayApiClient : IDisposable
         if (response.IsSuccessStatusCode)
             return;
 
-            string message = $"{(int)response.StatusCode} {response.ReasonPhrase}";
+        var message = $"{(int)response.StatusCode} {response.ReasonPhrase}";
         try
         {
             var error = await response.Content.ReadFromJsonAsync<ErrorResponse>(JsonOptions, ct).ConfigureAwait(false);
