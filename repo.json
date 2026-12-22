@@ -5,8 +5,8 @@
     "Punchline": "Log things so you can press buttons better(also showoff)",
     "Description": "General Logging Plugin,DPS meter and performance analysis plugin",
     "InternalName": "LoggingWayPlugin",
-    "AssemblyVersion": "0.0.0.8",
-    "TestingAssemblyVersion": "0.0.0.8",
+    "AssemblyVersion": "0.0.0.9",
+    "TestingAssemblyVersion": "0.0.0.9",
     "RepoUrl": "https://github.com/LoggingWay/LoggingWayPlugin",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,
@@ -14,13 +14,13 @@
     "IsHide": "False",
     "IsTestingExclusive": "False",
     "DownloadCount": 0,
-    "LastUpdate": 1797968649,
+    "LastUpdate": 1797976437,
     "LoadPriority": 69420,
     "LoadRequiredState": 2,
     "LoadSync": true,
-    "DownloadLinkInstall": "https://github.com/LoggingWay/LoggingWayPlugin/releases/download/0.0.0.8/LoggingWayPlugin.zip",
-    "DownloadLinkTesting": "https://github.com/LoggingWay/LoggingWayPlugin/releases/download/0.0.0.8/LoggingWayPlugin.zip",
-    "DownloadLinkUpdate": "https://github.com/LoggingWay/LoggingWayPlugin/releases/download/0.0.0.8/LoggingWayPlugin.zip",
+    "DownloadLinkInstall": "https://github.com/LoggingWay/LoggingWayPlugin/releases/download/0.0.0.9/LoggingWayPlugin.zip",
+    "DownloadLinkTesting": "https://github.com/LoggingWay/LoggingWayPlugin/releases/download/0.0.0.9/LoggingWayPlugin.zip",
+    "DownloadLinkUpdate": "https://github.com/LoggingWay/LoggingWayPlugin/releases/download/0.0.0.9/LoggingWayPlugin.zip",
     "IconUrl": "https://raw.githubusercontent.com/LoggingWay/LoggingWayPlugin/main/images/icon.png"
   }
 ]
