@@ -43,6 +43,7 @@ public sealed class Plugin : IDalamudPlugin
     public readonly PlateSharer plateSharer = null!;
     // Null when the overlay server could not be set up, everything else works without it
     public readonly OverlayBridge? overlayBridge;
+    public readonly BrowserOverlays browserOverlays = null!;
 
     public Plugin()
     {
@@ -67,6 +68,8 @@ public sealed class Plugin : IDalamudPlugin
                 Service.Log.Error(ex, "Overlay server failed to initialize");
             }
 
+            browserOverlays = new BrowserOverlays(Configuration, WindowSystem);
+
             MainWindow = new MainWindow(this);
             MeterWindow = new MeterWindow(liveMeter, Configuration);
             ConfigWindow = new ConfigWindow(this);
@@ -88,7 +91,7 @@ public sealed class Plugin : IDalamudPlugin
             WindowSystem.AddWindow(OnboardingWindow);
             Service.CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Display the main UI of LoggingWay. Saved encounters: /loggingway encounters. Adventurer plate: /loggingway plate. Welcome: /loggingway welcome. Debug: /loggingway debug | log start|stop|split|dump|snapshot|marker <text>"
+                HelpMessage = "Display the main UI of LoggingWay. Saved encounters: /loggingway encounters. Adventurer plate: /loggingway plate. Show/hide in-game overlays: /loggingway overlays. Welcome: /loggingway welcome. Debug: /loggingway debug | log start|stop|split|dump|snapshot|marker <text>"
             });
             Service.CommandManager.AddHandler(MeterCommandName, new CommandInfo(OnMeterCommand)
             {
@@ -119,6 +122,7 @@ public sealed class Plugin : IDalamudPlugin
         Service.CommandManager.RemoveHandler(CommandName);
         Service.CommandManager.RemoveHandler(MeterCommandName);
 
+        browserOverlays?.Dispose();
         WindowSystem.RemoveAllWindows();
 
         ConfigWindow?.Dispose();
@@ -154,6 +158,9 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "welcome":
                 OpenOnboardingUi();
+                break;
+            case "overlays":
+                browserOverlays.ToggleVisible();
                 break;
             case "packets":
             case "debug":

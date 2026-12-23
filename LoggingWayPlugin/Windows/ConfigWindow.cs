@@ -7,6 +7,7 @@ using Dalamud.Interface.Windowing;
 using LoggingWayPlugin.Api;
 using LoggingWayPlugin.Logging;
 using LoggingWayPlugin.Overlay;
+using LoggingWayPlugin.Overlay.Browser;
 
 namespace LoggingWayPlugin.Windows;
 
@@ -16,6 +17,7 @@ public class ConfigWindow : Window, IDisposable
     private readonly LoggingwayManager loggingwayManager;
     private readonly LogManager logManager;
     private readonly OverlayBridge? overlayBridge;
+    private readonly BrowserOverlays browserOverlays;
     private readonly Action toggleDebug;
     private readonly Action toggleLocalEncounters;
     private readonly Action openOnboarding;
@@ -26,6 +28,7 @@ public class ConfigWindow : Window, IDisposable
         loggingwayManager = plugin.loggingwayManager;
         logManager = plugin.logManager;
         overlayBridge = plugin.overlayBridge;
+        browserOverlays = plugin.browserOverlays;
         toggleDebug = plugin.ToggleDebugUi;
         toggleLocalEncounters = plugin.ToggleLocalEncountersUi;
         openOnboarding = plugin.OpenOnboardingUi;
@@ -41,6 +44,7 @@ public class ConfigWindow : Window, IDisposable
             DrawMainSettings();
             DrawLoggingwaySettings();
             DrawExternalMeterSettings();
+            DrawBrowserOverlaySettings();
             DrawDebugSettings();
             ImGui.EndTabBar();
         }
@@ -157,6 +161,7 @@ public class ConfigWindow : Window, IDisposable
             configuration.OverlayServerPort = port;
             configuration.Save();
             overlayBridge.ApplyConfig();
+            browserOverlays.Apply();
         }
         ImGui.SameLine();
         ImGui.TextDisabled("Press Enter to apply. IINACT also defaults to 10501");
@@ -182,6 +187,161 @@ public class ConfigWindow : Window, IDisposable
         ImGui.Spacing();
         DrawOverlayTutorial();
         ImGui.EndTabItem();
+    }
+
+    private static readonly (BrowserOverlayConnection Value, string Label)[] Connections =
+    [
+        (BrowserOverlayConnection.OverlayWs, "LoggingWay overlay server (OVERLAY_WS, most overlays)"),
+        (BrowserOverlayConnection.HostPort, "LoggingWay overlay server (HOST_PORT, older overlays)"),
+        (BrowserOverlayConnection.None, "None, use the URL as is"),
+    ];
+
+    private void DrawBrowserOverlaySettings()
+    {
+        if (!ImGui.BeginTabItem("In-game Overlays"))
+            return;
+        ImGui.TextWrapped("Draws web overlays such as ACT/OverlayPlugin meters inside the game. Pages are rendered by the Servo " +
+                          "browser engine in a separate helper process, so a page can't crash the game. Experimental.");
+        ImGui.TextDisabled("/loggingway overlays shows or hides all of them until the next login");
+
+        if (!browserOverlays.HelperInstalled)
+            ImGui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), $"The overlay helper is missing ({browserOverlays.HelperPath}), reinstall the plugin");
+        else if (browserOverlays.HelperStatus is { } status)
+            ImGui.TextDisabled(browserOverlays.ServoVersion is { } version ? $"Helper: {status}, Servo {version}" : $"Helper: {status}");
+        if (!browserOverlays.Visible)
+            ImGui.TextColored(new Vector4(1f, 0.8f, 0.3f, 1f), "Overlays are hidden, /loggingway overlays shows them again");
+        if (!configuration.EnableOverlayServer && configuration.BrowserOverlays.Any(o => o.Connection != BrowserOverlayConnection.None))
+            ImGui.TextColored(new Vector4(1f, 0.8f, 0.3f, 1f), "Overlays read the parse from the overlay server, enable it in the External Meters tab");
+        ImGui.Separator();
+
+        var changed = false;
+        BrowserOverlayConfig? removed = null;
+        foreach (var overlay in configuration.BrowserOverlays)
+        {
+            using var id = ImRaii.PushId(overlay.Id.ToString());
+            var enabled = overlay.Enabled;
+            if (ImGui.Checkbox("##enabled", ref enabled))
+            {
+                overlay.Enabled = enabled;
+                changed = true;
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Show this overlay");
+            ImGui.SameLine();
+            if (!ImGui.CollapsingHeader($"{overlay.Name}###header"))
+                continue;
+
+            using var indent = ImRaii.PushIndent();
+            changed |= DrawBrowserOverlay(overlay, ref removed);
+            ImGui.Spacing();
+        }
+        if (removed != null)
+        {
+            configuration.BrowserOverlays.Remove(removed);
+            changed = true;
+        }
+
+        if (ImGui.Button("Add overlay"))
+        {
+            configuration.BrowserOverlays.Add(new BrowserOverlayConfig { Name = $"Overlay {configuration.BrowserOverlays.Count + 1}" });
+            changed = true;
+        }
+
+        if (changed)
+        {
+            configuration.Save();
+            browserOverlays.Apply();
+        }
+        ImGui.EndTabItem();
+    }
+
+    private bool DrawBrowserOverlay(BrowserOverlayConfig overlay, ref BrowserOverlayConfig? removed)
+    {
+        var changed = false;
+        // Both are saved and applied once editing ends, navigating on every keystroke would load half typed URLs
+        var name = overlay.Name;
+        if (ImGui.InputText("Name", ref name, 64))
+            overlay.Name = name;
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            changed = true;
+
+        var url = overlay.Url;
+        if (ImGui.InputTextWithHint("URL", "https://...", ref url, 2048))
+            overlay.Url = url;
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            changed = true;
+
+        var current = Connections.FirstOrDefault(c => c.Value == overlay.Connection).Label ?? overlay.Connection.ToString();
+        using (var combo = ImRaii.Combo("Connection", current))
+        {
+            if (combo)
+            {
+                foreach (var (value, label) in Connections)
+                {
+                    if (ImGui.Selectable(label, value == overlay.Connection))
+                    {
+                        overlay.Connection = value;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if (overlay.Url.Length > 0)
+            ImGui.TextDisabled(overlay.ResolveUrl(configuration.OverlayServerPort));
+
+        var locked = overlay.Locked;
+        if (ImGui.Checkbox("Locked", ref locked))
+        {
+            overlay.Locked = locked;
+            changed = true;
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Hides the title bar and frame, the overlay can no longer be moved or resized");
+        ImGui.SameLine();
+        var clickThrough = overlay.ClickThrough;
+        if (ImGui.Checkbox("Click-through", ref clickThrough))
+        {
+            overlay.ClickThrough = clickThrough;
+            changed = true;
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Clicks go to the game instead of the overlay");
+        ImGui.SameLine();
+        var hideOutOfCombat = overlay.HideOutOfCombat;
+        if (ImGui.Checkbox("Only in combat", ref hideOutOfCombat))
+        {
+            overlay.HideOutOfCombat = hideOutOfCombat;
+            changed = true;
+        }
+
+        var zoom = overlay.ZoomPercent;
+        ImGui.SetNextItemWidth(200);
+        if (ImGui.SliderInt("Zoom", ref zoom, 25, 300, "%d%%"))
+        {
+            overlay.ZoomPercent = zoom;
+            changed = true;
+        }
+        var opacity = overlay.Opacity;
+        ImGui.SetNextItemWidth(200);
+        if (ImGui.SliderFloat("Opacity", ref opacity, 0.1f, 1f, "%.2f"))
+        {
+            overlay.Opacity = opacity;
+            changed = true;
+        }
+
+        var view = browserOverlays.FindView(overlay.Id);
+        if (view != null)
+        {
+            ImGui.TextDisabled(view.Status);
+            if (ImGui.Button("Reload"))
+                view.Reload();
+            ImGui.SameLine();
+        }
+        if (ImGui.Button("Delete") && ImGui.GetIO().KeyCtrl)
+            removed = overlay;
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Hold Ctrl and click to delete");
+        return changed;
     }
 
     private static void DrawOverlayTutorial()

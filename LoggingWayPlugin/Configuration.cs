@@ -3,6 +3,7 @@ using LoggingWay.Contracts;
 using LoggingWayPlugin.RPC;
 using LoggingWayPlugin.Logging.Decoding;
 using LoggingWayPlugin.Meter;
+using LoggingWayPlugin.Overlay.Browser;
 using System;
 using System.Text.Json.Serialization;
 
@@ -28,6 +29,8 @@ public class Configuration : IPluginConfiguration
     // OverlayPlugin-compatible feed for NativeMeters and ACT overlays. Off by default because IINACT uses the same port
     public bool EnableOverlayServer { get; set; } = false;
     public int OverlayServerPort { get; set; } = 10501;
+    // Web overlays drawn in game, each with its own window. Rendered by Servo in the overlay helper process
+    public List<BrowserOverlayConfig> BrowserOverlays { get; set; } = new();
 
     public MeterScope MeterScope { get; set; } = MeterScope.Party;
 

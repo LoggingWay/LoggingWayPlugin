@@ -13,6 +13,24 @@ inputs:
 runs:
   using: "composite"
   steps:
+    # The Servo overlay helper. A cold build takes several minutes, so cargo's downloads and output are cached
+    - name: Cache overlay helper build
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          OverlayHost/target
+        key: overlay-host-${{ runner.os }}-${{ hashFiles('OverlayHost/Cargo.lock', 'OverlayHost/src/**') }}
+        restore-keys: overlay-host-${{ runner.os }}-
+
+    - name: Build overlay helper
+      shell: pwsh
+      run: |
+        # Servo's bindings are generated with libclang, which the Windows runners ship with LLVM
+        $env:LIBCLANG_PATH = 'C:\Program Files\LLVM\bin'
+        cargo build --release --locked --manifest-path OverlayHost/Cargo.toml
+
     - name: Build
       shell: pwsh
       run: |

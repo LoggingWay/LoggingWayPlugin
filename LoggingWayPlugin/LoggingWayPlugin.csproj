@@ -37,6 +37,39 @@
     </ItemGroup>
 
     <ItemGroup>
+      <!-- Shipped with Dalamud, used for overlay textures and the helper's job object -->
+      <Reference Include="TerraFX.Interop.Windows" HintPath="$(DalamudLibPath)TerraFX.Interop.Windows.dll" Private="false" />
+    </ItemGroup>
+
+    <!-- The Servo overlay helper (OverlayHost/), built with cargo as part of every build. cargo does nothing when it is
+         up to date, a cold build takes several minutes. Without Rust the plugin still builds, without the helper.
+         SkipOverlayHostBuild=true only copies an existing helper, OverlayHostTargetDir points at a custom CARGO_TARGET_DIR -->
+    <PropertyGroup>
+      <OverlayHostManifest>$(MSBuildThisFileDirectory)..\OverlayHost\Cargo.toml</OverlayHostManifest>
+      <OverlayHostTargetDir Condition="'$(OverlayHostTargetDir)' == ''">$(MSBuildThisFileDirectory)..\OverlayHost\target\</OverlayHostTargetDir>
+      <OverlayHostExe>$([MSBuild]::EnsureTrailingSlash('$(OverlayHostTargetDir)'))release\LoggingWayOverlay.exe</OverlayHostExe>
+      <!-- rustup's default location, which is not always on PATH -->
+      <OverlayHostCargo Condition="'$(OverlayHostCargo)' == '' And Exists('$(USERPROFILE)\.cargo\bin\cargo.exe')">$(USERPROFILE)\.cargo\bin\cargo.exe</OverlayHostCargo>
+      <OverlayHostCargo Condition="'$(OverlayHostCargo)' == ''">cargo</OverlayHostCargo>
+      <OverlayHostLibClang Condition="'$(LIBCLANG_PATH)' == '' And Exists('$(ProgramFiles)\LLVM\bin\libclang.dll')">$(ProgramFiles)\LLVM\bin</OverlayHostLibClang>
+    </PropertyGroup>
+
+    <Target Name="BuildOverlayHost" Condition="'$(SkipOverlayHostBuild)' != 'true'">
+      <Exec Command="&quot;$(OverlayHostCargo)&quot; build --release --locked --manifest-path &quot;$(OverlayHostManifest)&quot; --target-dir &quot;$(OverlayHostTargetDir.TrimEnd('\'))&quot;"
+            EnvironmentVariables="LIBCLANG_PATH=$(OverlayHostLibClang)" Condition="'$(OverlayHostLibClang)' != ''" ContinueOnError="true" />
+      <Exec Command="&quot;$(OverlayHostCargo)&quot; build --release --locked --manifest-path &quot;$(OverlayHostManifest)&quot; --target-dir &quot;$(OverlayHostTargetDir.TrimEnd('\'))&quot;"
+            Condition="'$(OverlayHostLibClang)' == ''" ContinueOnError="true" />
+    </Target>
+
+    <!-- Added in a target rather than at evaluation, so the helper built just above is copied on a clean build too -->
+    <Target Name="IncludeOverlayHost" BeforeTargets="AssignTargetPaths" DependsOnTargets="BuildOverlayHost">
+      <ItemGroup Condition="Exists('$(OverlayHostExe)')">
+        <None Include="$(OverlayHostExe)" Link="overlay\LoggingWayOverlay.exe" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+      </ItemGroup>
+      <Warning Condition="!Exists('$(OverlayHostExe)')" Text="The overlay helper was not built, so in-game overlays won't work in this build. It needs Rust (rustup) and LLVM, see CLAUDE.md" />
+    </Target>
+
+    <ItemGroup>
       <!-- Encounter upload (MessagePack) and API response DTOs, shared with the server -->
       <ProjectReference Include="../Proto/LoggingWay.Contracts/LoggingWay.Contracts.csproj" />
     </ItemGroup>
