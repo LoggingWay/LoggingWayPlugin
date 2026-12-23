@@ -22,8 +22,6 @@ public class ConfigWindow : Window, IDisposable
 
     public ConfigWindow(Plugin plugin) : base("Configuration Window###LogggingWayPluginConfig1234")
     {
-        Flags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
-
         configuration = plugin.Configuration;
         loggingwayManager = plugin.loggingwayManager;
         logManager = plugin.logManager;
@@ -180,7 +178,42 @@ public class ConfigWindow : Window, IDisposable
         DrawCopyableParameter("Most overlays", $"?OVERLAY_WS=ws://127.0.0.1:{configuration.OverlayServerPort}/ws");
         DrawCopyableParameter("Older overlays (e.g. Horizoverlay)", $"?HOST_PORT=ws://127.0.0.1:{configuration.OverlayServerPort}/");
         ImGui.TextDisabled("Only damage meters work. Trigger and timer overlays such as cactbot need IINACT");
+
+        ImGui.Spacing();
+        DrawOverlayTutorial();
         ImGui.EndTabItem();
+    }
+
+    private static void DrawOverlayTutorial()
+    {
+        if (ImGui.CollapsingHeader("How to: in game with Browsingway"))
+        {
+            DrawStep(1, "Enable the overlay server above and check that it says it is running.");
+            DrawStep(2, "Install Browsingway from the Dalamud plugin installer, open its settings and add a new overlay.");
+            DrawStep(3, "Paste the URL of the overlay you want to use, then add the parameter from above at the end of it. " +
+                        "If the URL already contains a '?', replace the '?' of the parameter with '&'.");
+            DrawStep(4, "Save, then lock the overlay and make it click-through once it is where you want it. " +
+                        "It fills in as soon as a fight starts.");
+        }
+
+        if (ImGui.CollapsingHeader("How to: in ACT with OverlayPlugin"))
+        {
+            ImGui.TextColored(new Vector4(1f, 0.8f, 0.3f, 1f), "Disable the FFXIV_ACT_Plugin first.");
+            ImGui.TextWrapped("ACT only displays the overlays here, LoggingWay does the parsing. If the FFXIV plugin stays enabled, " +
+                              "ACT keeps parsing too and its data competes with ours.");
+            DrawStep(1, "In ACT, open Plugins > Plugin Listing and uncheck FFXIV_ACT_Plugin.dll.");
+            DrawStep(2, "Enable the overlay server above and check that it says it is running.");
+            DrawStep(3, "Go to Plugins > OverlayPlugin.dll, select your overlay, and in its General tab add the parameter from above at the end of the URL. " +
+                        "If the URL already contains a '?', replace the '?' of the parameter with '&'.");
+            DrawStep(4, "Reload the overlay. It fills in as soon as a fight starts.");
+        }
+    }
+
+    private static void DrawStep(int number, string text)
+    {
+        ImGui.TextUnformatted($"{number}.");
+        ImGui.SameLine();
+        ImGui.TextWrapped(text);
     }
 
     private static void DrawCopyableParameter(string label, string parameter)
